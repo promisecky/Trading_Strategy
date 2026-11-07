@@ -144,3 +144,26 @@ VALUE_SCHEDULED_DEFS: dict[str, dict] = {
         ],
     },
 }
+
+# 寻底策略(300全收益 vs 二级债基)独立定时任务: 与 ETF/价值回归体系隔离,
+# 仅在寻底页展示。调度注册在 tasks.py。
+BOTTOM_SCHEDULED_DEFS: dict[str, dict] = {
+    "bottom_daily_update": {
+        "label": "寻底·双指数日更",
+        "schedule": "工作日 16:40 · 收盘后(启动时落后自动补跑)",
+        "purpose": "增量拉取沪深300全收益 H00300(中证官网) + 二级债基类别指数 807240(申万), 驱动底部区信号",
+        "data_flow": [
+            {"step": "fetch", "text": "H00300 增量(直连优先/SS代理兜底, 按年分块避限流) + 807240 全量单请求"},
+            {"step": "write", "text": "bottom_index 双列 COALESCE upsert(共享交易日历过滤假日重复行)"},
+        ],
+    },
+    "bottom_freshness_guard": {
+        "label": "寻底·数据新鲜度巡检",
+        "schedule": "工作日 17-23 点每小时 · 共享交易日历",
+        "purpose": "核对双指数最新日与最近交易日: 落后即追更(16:40 日更失败/官网限流等场景兜底), 新鲜时零开销跳过",
+        "data_flow": [
+            {"step": "read", "text": "trade_calendar 最近交易日 vs bottom_index 最新日"},
+            {"step": "derive", "text": "落后判定 → 触发增量日更; 否则直接返回"},
+        ],
+    },
+}

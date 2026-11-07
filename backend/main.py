@@ -17,6 +17,8 @@ from base.api.etf_manage import router as etf_manage_router
 from base.api.sentiment import router as sentiment_router
 from base.api.static import mount_frontend
 from base.scheduler.tasks import start_scheduler, stop_scheduler
+from bottom.api import router as bottom_router
+from mabuy.api import router as mabuy_router
 from portfolio.api import router as portfolio_router
 from resonance.api import router as resonance_router
 from supply.api import router as supply_router
@@ -51,6 +53,8 @@ for router in (
     portfolio_router,
     supply_router,
     value_router,
+    bottom_router,
+    mabuy_router,
 ):
     app.include_router(router)
 

@@ -79,6 +79,8 @@ backend/
 └── tests/           # pytest 单测（策略/信号/组合/份额复权）
 
 # 顶层: cli/（外部 Agent 读库出口，见第 0 节失效说明）、scripts/（直跑脚本）、docs/（算法/数据血缘文档）
+# 独立策略模块(各自五件套 config/store/engine/fetch/api + 自有表, 互不复用, 禁止交叉引用):
+#   value/ 价值回归个股 · bottom/ 寻底 · mabuy/ 破线买入(年线/半年线跌破+止盈, 实验性质, 页面在个股策略页的"破线买入"tab) · supply/ 解禁减持
 # 注意: K线对比页(EtfDetail/KlineCompare)无专属后端代码,
 # 其数据源(/etf/list、/etf/{code}/history、/resonance/trades)均为跨页面共用, 已在 base/api/etf.py 与共振领域
 ```

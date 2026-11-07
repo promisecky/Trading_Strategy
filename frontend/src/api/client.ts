@@ -1,4 +1,4 @@
-import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, ValueOverview, ValueBacktest, ValuePoolResponse, ValueKlineResponse, ValueIndicators, ValueScheduledTask, ValueStockTrades, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult } from './types'
+import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, ValueOverview, ValueBacktest, ValuePoolResponse, ValueKlineResponse, ValueIndicators, ValueScheduledTask, ValueStockTrades, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult, BottomOverview, BottomSeries, BottomBacktest, BottomScheduledTask, MaBuyOverview, MaBuyBacktest, MaBuyMatrix, MaBuyQuery } from './types'
 
 const BASE = `${__APP_BASE__}/api`
 
@@ -185,6 +185,72 @@ export function fetchValueScheduled(): Promise<ValueScheduledTask[]> {
 
 export function fetchValueStockTrades(code: string): Promise<ValueStockTrades> {
   return get(`/value/stock_trades?code=${code}`, 90_000)
+}
+
+// ---- 寻底策略(300全收益 vs 二级债基, 独立体系) ----
+export function fetchBottomOverview(): Promise<BottomOverview> {
+  return get('/bottom/overview', 60_000)
+}
+
+export function fetchBottomSeries(): Promise<BottomSeries> {
+  return get('/bottom/series', 60_000)
+}
+
+export function fetchBottomBacktest(window: '10y' | 'full' = '10y'): Promise<BottomBacktest> {
+  return get(`/bottom/backtest?window=${window}`, 60_000)
+}
+
+export function fetchBottomScheduled(): Promise<BottomScheduledTask[]> {
+  return get('/bottom/scheduled', 30_000)
+}
+
+export function refreshBottom(): Promise<{ ok: boolean }> {
+  return get('/bottom/refresh', 120_000)
+}
+
+// ---- 破线买入策略(年线/半年线跌破 + 止盈, 独立体系) ----
+export function fetchMaBuyOverview(): Promise<MaBuyOverview> {
+  return get('/mabuy/overview', 60_000)
+}
+
+export function fetchMaBuyBacktest(q: MaBuyQuery): Promise<MaBuyBacktest> {
+  const p = new URLSearchParams({
+    code: q.code,
+    ma: String(q.ma),
+    exit_rule: q.exit_rule,
+    target: String(q.target),
+    cost: String(q.cost ?? 0.0003),
+    signal: q.signal ?? 'tr',
+    buffer_pct: String(q.buffer_pct ?? 0),
+    entry_timing: q.entry_timing ?? 'next_open',
+    exit_timing: q.exit_timing ?? 'next_open',
+  })
+  if (q.stop != null) p.set('stop', String(q.stop))
+  if (q.trail != null) p.set('trail', String(q.trail))
+  if (q.hold != null) p.set('hold', String(q.hold))
+  if (q.exit_ma != null) p.set('exit_ma', String(q.exit_ma))
+  if (q.start) p.set('start', q.start)
+  if (q.end) p.set('end', q.end)
+  return get(`/mabuy/backtest?${p.toString()}`, 90_000)
+}
+
+export function fetchMaBuyMatrix(codes: string[], mas: number[], targets: number[], stop?: number | null,
+  start?: string | null, end?: string | null): Promise<MaBuyMatrix> {
+  const p = new URLSearchParams({
+    codes: codes.join(','), mas: mas.join(','), targets: targets.join(','), cost: '0.0003',
+  })
+  if (stop != null) p.set('stop', String(stop))
+  if (start) p.set('start', start)
+  if (end) p.set('end', end)
+  return get(`/mabuy/matrix?${p.toString()}`, 120_000)
+}
+
+export function refreshMaBuy(mode: 'seed' | 'full' = 'full'): Promise<{ started: boolean; mode?: string; reason?: string }> {
+  return post(`/mabuy/refresh?mode=${mode}`, undefined, 30_000)
+}
+
+export function fetchMaBuyRefreshStatus(): Promise<{ refresh: MaBuyOverview['refresh']; rows: Record<string, { rows: number; last: string }> }> {
+  return get('/mabuy/refresh/status', 30_000)
 }
 
 export function fetchEtfManageList(): Promise<EtfManageRow[]> {

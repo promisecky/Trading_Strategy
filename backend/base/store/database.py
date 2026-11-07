@@ -188,6 +188,7 @@ def init_db() -> None:
         _migrate_add_share_adjust_column(conn)
         _migrate_drop_etf_kline(conn)
         _migrate_add_value_tables(conn)
+        _migrate_add_bottom_tables(conn)
         conn.commit()
     finally:
         conn.close()
@@ -329,3 +330,23 @@ def _migrate_add_value_tables(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE value_dividend SET announce_date='' WHERE announce_date='NaT'")
     conn.execute("UPDATE value_dividend SET ex_date='' WHERE ex_date='NaT'")
     conn.commit()
+
+
+def _migrate_add_bottom_tables(conn: sqlite3.Connection) -> None:
+    """寻底策略独立表(与 ETF/价值回归隔离): 双指数日表 + 元信息。
+    eq_close=沪深300全收益 H00300, bond_close=二级债基类别指数(申万807240);
+    两列独立更新(COALESCE upsert), 齐备日才进策略序列。"""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS bottom_index (
+            date       TEXT PRIMARY KEY,
+            eq_close   REAL,
+            bond_close REAL
+        );
+        CREATE TABLE IF NOT EXISTS bottom_meta (
+            key        TEXT PRIMARY KEY,
+            value      TEXT,
+            updated_at TEXT DEFAULT (datetime('now','localtime'))
+        );
+        """
+    )

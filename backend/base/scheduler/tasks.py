@@ -179,9 +179,42 @@ def start_scheduler() -> None:
         id="refresh_supply",
         replace_existing=True,
     )
+    # ---- 寻底策略(300全收益 vs 二级债基)定时任务: 独立链, 仅写 bottom_* 表 ----
+    from bottom.fetch import task_bottom_daily_update, task_bottom_freshness_guard
+
+    scheduler.add_job(
+        _to_thread(trading_day_guard(task_bottom_daily_update)),
+        CronTrigger(hour=16, minute=40, day_of_week="mon-fri"),
+        id="bottom_daily_update",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        _to_thread(trading_day_guard(task_bottom_freshness_guard)),
+        CronTrigger(hour="17-23", minute=10, day_of_week="mon-fri"),
+        id="bottom_freshness_guard",
+        replace_existing=True,
+    )
     scheduler.start()
     print("[SCHEDULER] started")
     threading.Thread(target=_value_startup_catchup, daemon=True).start()
+    threading.Thread(target=_bottom_startup_catchup, daemon=True).start()
+
+
+def _bottom_startup_catchup() -> None:
+    """启动补跑: 双指数落后于最近交易日即追更(增量秒级, 种子缺失时跳过)。"""
+    time.sleep(20)
+    try:
+        from bottom import store
+        from bottom.fetch import task_bottom_freshness_guard
+
+        if store.row_count() == 0:
+            print("[SCHEDULER] bottom 未种子, 跳过启动补跑(数据管理页手动触发 bottom_update)")
+            return
+        res = task_bottom_freshness_guard()
+        if not res.get("fresh"):
+            print("[SCHEDULER] bottom catch-up done")
+    except Exception as e:
+        print(f"[SCHEDULER] bottom catch-up failed: {type(e).__name__} {e}")
 
 
 def _value_startup_catchup() -> None:

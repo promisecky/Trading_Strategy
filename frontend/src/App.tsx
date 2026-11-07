@@ -12,6 +12,7 @@ import EtfManage from './pages/EtfManage'
 import DataManage from './pages/DataManage'
 import ScheduledTasks from './pages/ScheduledTasks'
 import Value from './pages/Value'
+import Bottom from './pages/Bottom'
 import Methodology from './pages/Methodology'
 import PolicyBackdrop from './pages/PolicyBackdrop'
 import MacroLeverage from './pages/MacroLeverage'
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/compare" element={<KlineCompare />} />
           <Route path="/portfolio" element={<PortfolioBacktest />} />
           <Route path="/value" element={<Value />} />
+          <Route path="/bottom" element={<Bottom />} />
           <Route path="/supply" element={<PrimaryExit />} />
           <Route path="/sentiment" element={<Sentiment />} />
           <Route path="/etfs" element={<EtfManage />} />

@@ -9,6 +9,7 @@ import ValueEquityChart from '../components/value/ValueEquityChart'
 import ValuePoolCardView from '../components/value/ValuePoolCard'
 import ValueStockKline from '../components/value/ValueStockKline'
 import ValueIndicatorsChart from '../components/value/ValueIndicatorsChart'
+import MaBuyPanel from '../components/value/MaBuyPanel'
 
 const RULE_LABEL: Record<number, string> = { 1: '①动态止损', 2: '②移动止盈', 3: '③bias≥1.08' }
 
@@ -53,7 +54,7 @@ function StatCard({ label, value, sub, tone }: {
 }
 
 export default function Value() {
-  const [tab, setTab] = useState<'pool' | 'backtest' | 'kline' | 'admin'>('pool')
+  const [tab, setTab] = useState<'pool' | 'backtest' | 'kline' | 'mabuy' | 'admin'>('pool')
   const [klineCodes, setKlineCodes] = useState<string[]>([])
   const [range, setRange] = useState<{ start?: string; end?: string }>({})
   const btStart = range.start && range.start >= '2018-01-01' ? range.start : '2018-01-01'
@@ -123,12 +124,72 @@ export default function Value() {
     setKlineCodes(prev => (prev.includes(code) ? prev.filter(c => c !== code) : [...prev, code]))
   }
 
-  if (overview.isLoading) return <div className="text-gray-400 text-center py-20">价值回归数据加载中...</div>
+  if (overview.isLoading && tab !== 'mabuy') return <div className="text-gray-400 text-center py-20">价值回归数据加载中...</div>
+
+  // 标题与 tab 栏对所有分支复用(包括价值回归数据未就绪时仍可查看破线策略)
+  const sig = ov?.signals
+  const pageTitle = (
+    <div className="flex items-center gap-3 flex-wrap">
+      <div>
+        <h2 className="text-lg font-bold text-white">价值回归 · 白马恐慌折扣店</h2>
+        <p className="text-xs text-gray-500 mt-1">
+          独立个股策略, 与 ETF 体系完全隔离{ov?.ready ? ` · 数据截至 ${ov.last_date} · 池重建 ${ov.last_rebuild?.date ?? '-'}` : ''}
+        </p>
+      </div>
+      <div className="ml-auto flex gap-2">
+        <button onClick={() => runJob('value_fetch_data')}
+          className="px-3 py-1.5 rounded text-sm bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500">
+          拉取数据
+        </button>
+        <button onClick={() => runJob('value_rebuild_pool')}
+          className="px-3 py-1.5 rounded text-sm bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500">
+          重建池
+        </button>
+      </div>
+    </div>
+  )
+  const tabBar = (
+    <div className="flex gap-1 border-b border-gray-800 flex-wrap">
+      {(
+        [
+          ['pool', `股票池 (${cards.length || ov?.pool_size || 0})`],
+          ['backtest', '组合回测'],
+          ['kline', `个股K线${klineCodes.length ? ` (${klineCodes.length})` : ''}`],
+          ['mabuy', '破线买入(实验)'],
+          ['admin', '数据管理与定时'],
+        ] as const
+      ).map(([k, label]) => (
+        <button key={k} onClick={() => setTab(k)}
+          className={`px-4 py-2 text-sm transition-colors ${
+            tab === k ? 'text-white border-b-2 border-sky-500' : 'text-gray-500 hover:text-gray-300'
+          }`}>
+          {label}
+        </button>
+      ))}
+      {sig && ov && (
+        <div className="ml-auto self-center text-[11px] text-gray-600 pr-1">
+          今日买 {sig.buys.length} · 卖 {sig.sells.length} · 槽位 {ov.slots_used}/{ov.max_slots}
+        </div>
+      )}
+    </div>
+  )
+
+  // 破线买入策略: 独立数据体系(mabuy_*), 不依赖价值回归是否就绪
+  if (tab === 'mabuy') {
+    return (
+      <div className="space-y-4">
+        {pageTitle}
+        {tabBar}
+        <MaBuyPanel />
+      </div>
+    )
+  }
 
   if (!ov?.ready) {
     return (
       <div className="space-y-4">
-        <h2 className="text-lg font-bold text-white">价值回归 · 白马恐慌折扣店</h2>
+        {pageTitle}
+        {tabBar}
         <div className="bg-gray-900 border border-gray-800 rounded-lg p-8 text-center text-sm text-gray-400 space-y-4">
           <p>{ov?.hint ?? '暂无数据'}</p>
           <div className="flex justify-center gap-3">
@@ -149,50 +210,12 @@ export default function Value() {
     )
   }
 
-  const sig = ov.signals!
   const positions = Object.entries(ov.positions ?? {})
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 flex-wrap">
-        <div>
-          <h2 className="text-lg font-bold text-white">价值回归 · 白马恐慌折扣店</h2>
-          <p className="text-xs text-gray-500 mt-1">
-            独立个股策略, 与 ETF 体系完全隔离 · 数据截至 {ov.last_date} · 池重建 {ov.last_rebuild?.date ?? '-'}
-          </p>
-        </div>
-        <div className="ml-auto flex gap-2">
-          <button onClick={() => runJob('value_fetch_data')}
-            className="px-3 py-1.5 rounded text-sm bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500">
-            拉取数据
-          </button>
-          <button onClick={() => runJob('value_rebuild_pool')}
-            className="px-3 py-1.5 rounded text-sm bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500">
-            重建池
-          </button>
-        </div>
-      </div>
-
-      <div className="flex gap-1 border-b border-gray-800">
-        {(
-          [
-            ['pool', `股票池 (${cards.length || ov.pool_size || 0})`],
-            ['backtest', '组合回测'],
-            ['kline', `个股K线${klineCodes.length ? ` (${klineCodes.length})` : ''}`],
-            ['admin', '数据管理与定时'],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} onClick={() => setTab(k)}
-            className={`px-4 py-2 text-sm transition-colors ${
-              tab === k ? 'text-white border-b-2 border-sky-500' : 'text-gray-500 hover:text-gray-300'
-            }`}>
-            {label}
-          </button>
-        ))}
-        <div className="ml-auto self-center text-[11px] text-gray-600 pr-1">
-          今日买 {sig.buys.length} · 卖 {sig.sells.length} · 槽位 {ov.slots_used}/{ov.max_slots}
-        </div>
-      </div>
+      {pageTitle}
+      {tabBar}
 
       {/* ---------------- 时间范围设置栏(作用于回测区间 + K线/指标图缩放) ---------------- */}
       {(tab === 'backtest' || tab === 'kline') && (

@@ -20,6 +20,7 @@ from base.scheduler.sentiment_jobs import job_fetch_etf_latest, job_fetch_sentim
 from base.scheduler.share_adjust_jobs import job_fix_share_splits
 from base.scheduler.shares_jobs import job_backfill_missing_shares, job_backfill_shares
 from base.scheduler.supply_jobs import job_refresh_supply
+from bottom.fetch import job_bottom_update
 from value.fetch import job_value_fetch, job_value_rebuild_pool, job_value_upgrade_kline
 
 JOB_DEFS: dict[str, dict] = {
@@ -211,6 +212,15 @@ JOB_DEFS: dict[str, dict] = {
             {"step": "write", "text": "不变量校验(复权比≥1且单调不减)后覆盖写入, 幂等可断点续传"},
         ],
     },
+    "bottom_update": {
+        "label": "寻底策略-更新双指数",
+        "exclusive": False,
+        "defaults": {},
+        "data_flow": [
+            {"step": "fetch", "text": "中证官网 H00300 全收益增量(直连优先/代理兜底) + 申万 807240 二级债基类别全量"},
+            {"step": "write", "text": "bottom_index 双列 COALESCE upsert(按交易日历过滤假日重复行)"},
+        ],
+    },
     "refresh_supply": {
         "label": "刷新一级退出数据(解禁/减持/新股)",
         "exclusive": False,
@@ -258,4 +268,5 @@ JOB_FNS: dict[str, Callable[..., dict]] = {
     "value_fetch_data": job_value_fetch,
     "value_rebuild_pool": job_value_rebuild_pool,
     "value_upgrade_kline": job_value_upgrade_kline,
+    "bottom_update": job_bottom_update,
 }
