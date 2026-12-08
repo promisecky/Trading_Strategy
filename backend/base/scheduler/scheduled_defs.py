@@ -112,6 +112,31 @@ SCHEDULED_DEFS: dict[str, dict] = {
     },
 }
 
+# 四标的策略(价值回归 510300/510500 + 趋势确认 159949/588000)独立定时任务:
+# 与 ETF/价值回归/寻底体系隔离, 只在四标的页展示。调度注册在 tasks.py。
+QUAD_SCHEDULED_DEFS: dict[str, dict] = {
+    "quad_daily_update": {
+        "label": "四标的·行情与估值日更",
+        "schedule": "工作日 16:20 · 收盘后(启动时落后自动补跑)",
+        "purpose": "增量拉取 510300/510500/159949/588000 日K(原始价+后复权)并按事件因子重建全收益; "
+                   "月频 PB(沪深300/中证500)每 20 天刷新一次, 供估值分位使用",
+        "data_flow": [
+            {"step": "fetch", "text": "腾讯日K 原始价 + 后复权(增量窗口=末日回看30天) + 跟踪指数(中证官网/东财)"},
+            {"step": "derive", "text": "切段估仿射系数 a → hfq−a·raw 台阶差反推分红 dps / 份额折算 → 重建等比全收益"},
+            {"step": "write", "text": "quad_kline / quad_event upsert; 月频 PB 写 quad_valuation"},
+        ],
+    },
+    "quad_freshness_guard": {
+        "label": "四标的·数据新鲜度巡检",
+        "schedule": "工作日 17-23 点每小时 · 共享交易日历",
+        "purpose": "核对 4 个标的与最近交易日: 落后即自动追更(16:20 日更失败的兜底), 新鲜时零开销跳过",
+        "data_flow": [
+            {"step": "read", "text": "trade_calendar 取最近交易日 vs quad_kline 各标的最新日"},
+            {"step": "derive", "text": "落后判定 → 触发增量日更; 否则直接返回"},
+        ],
+    },
+}
+
 # 价值回归(个股策略)独立定时任务: 与 ETF 体系隔离, 仅在价值回归页展示,
 # 不并入上方 SCHEDULED_DEFS(避免出现在 ETF 定时任务页)。调度注册同样在 tasks.py。
 VALUE_SCHEDULED_DEFS: dict[str, dict] = {

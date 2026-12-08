@@ -21,6 +21,7 @@ from base.scheduler.share_adjust_jobs import job_fix_share_splits
 from base.scheduler.shares_jobs import job_backfill_missing_shares, job_backfill_shares
 from base.scheduler.supply_jobs import job_refresh_supply
 from bottom.fetch import job_bottom_update
+from quad.fetch import job_quad_update
 from value.fetch import job_value_fetch, job_value_rebuild_pool, job_value_upgrade_kline
 
 JOB_DEFS: dict[str, dict] = {
@@ -221,6 +222,16 @@ JOB_DEFS: dict[str, dict] = {
             {"step": "write", "text": "bottom_index 双列 COALESCE upsert(按交易日历过滤假日重复行)"},
         ],
     },
+    "quad_update": {
+        "label": "四标的-拉取行情与估值",
+        "exclusive": False,
+        "defaults": {"full": False},
+        "data_flow": [
+            {"step": "fetch", "text": "腾讯日K(原始价+后复权) + 跟踪指数(中证官网/东财), 月频 PB(乐咕)"},
+            {"step": "derive", "text": "切段估仿射系数 → 分红/份额折算事件 → 重建等比全收益"},
+            {"step": "write", "text": "quad_kline / quad_event / quad_valuation; full=true 时额外跑价格体检"},
+        ],
+    },
     "refresh_supply": {
         "label": "刷新一级退出数据(解禁/减持/新股)",
         "exclusive": False,
@@ -269,4 +280,5 @@ JOB_FNS: dict[str, Callable[..., dict]] = {
     "value_rebuild_pool": job_value_rebuild_pool,
     "value_upgrade_kline": job_value_upgrade_kline,
     "bottom_update": job_bottom_update,
+    "quad_update": job_quad_update,
 }

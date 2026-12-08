@@ -188,6 +188,7 @@ def init_db() -> None:
         _migrate_add_share_adjust_column(conn)
         _migrate_drop_etf_kline(conn)
         _migrate_add_value_tables(conn)
+        _migrate_add_value_dividend_split(conn)
         _migrate_add_bottom_tables(conn)
         conn.commit()
     finally:
@@ -234,6 +235,17 @@ def _migrate_add_share_adjust_column(conn: sqlite3.Connection) -> None:
 
 def _migrate_drop_etf_kline(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS etf_kline")
+
+
+def _migrate_add_value_dividend_split(conn: sqlite3.Connection) -> None:
+    """value_dividend 增加送转因子列(10送3→1.3, 无送转=1.0)。
+
+    依据: 2026-11-21 对抗性审计后收益空间改为 RAW+分红表重建的乘除红利再投资 TR,
+    送转与现金分红同除权日改变复权因子, 必须与 dps 同表存行(adjust.rebuild_tr_rows)。
+    """
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(value_dividend)")}
+    if existing and "split_factor" not in existing:
+        conn.execute("ALTER TABLE value_dividend ADD COLUMN split_factor REAL NOT NULL DEFAULT 1.0")
 
 
 def _migrate_add_value_tables(conn: sqlite3.Connection) -> None:

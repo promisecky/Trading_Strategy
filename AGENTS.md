@@ -81,6 +81,11 @@ backend/
 # 顶层: cli/（外部 Agent 读库出口，见第 0 节失效说明）、scripts/（直跑脚本）、docs/（算法/数据血缘文档）
 # 独立策略模块(各自五件套 config/store/engine/fetch/api + 自有表, 互不复用, 禁止交叉引用):
 #   value/ 价值回归个股 · bottom/ 寻底 · mabuy/ 破线买入(年线/半年线跌破+止盈, 实验性质, 页面在个股策略页的"破线买入"tab) · supply/ 解禁减持
+#   quad/ 四标的分型择时(510300/510500 估值回归 + 159949/588000 趋势确认, 独立页面 /quad,
+#       侧边栏"个股策略"排在价值回归之上; v2 规则: 510500 加10日确认+浮盈保护(10%/12%),
+#       159949 确认3日+ATR14追高闸+浮盈保护, 588000 按15%目标波动缩仓; RULES_VERSION=quad-v2;
+#       数据源: 腾讯原始价+仿射后复权反推分红/折算 → 自建全收益,
+#       乐咕月频 PB, 中证/东财/新浪交叉校验; 定时 16:20 增量 + 17-23 点巡检)
 # 注意: K线对比页(EtfDetail/KlineCompare)无专属后端代码,
 # 其数据源(/etf/list、/etf/{code}/history、/resonance/trades)均为跨页面共用, 已在 base/api/etf.py 与共振领域
 ```
@@ -256,6 +261,8 @@ npm run build   # tsc && vite build
 生产：`47.93.237.127`（阿里云，root 免密 SSH）。代码 `/root/Resonance`（origin/main）；前端产物 `/var/www/apps/resonance`；后端 systemd `resonance.service`（uvicorn :8001）；DB `/root/.etf-monitor/etf_monitor.db`；部署中心 `/ops/`（`/root/deploy-center`，登录口令不入库）；nginx 配置由独立仓库 `ng_conf` 维护。
 
 **本地开发完毕后，增量同步三步：**
+
+0. **先后端、后前端**：接口新增字段/端点时，必须先重启后端再构建/重启前端；反向顺序会让新前端读到旧接口响应（字段缺失）而白屏。前端已加 `ErrorBoundary` + 可选字段降级，但仍按此顺序执行。本地自检：`curl /api/quad/backtest` 确认新字段已返回，再刷新页面。
 
 1. **上传代码**：`git push origin main`（本机 GitHub SSH 走本地代理 `127.0.0.1:7897`，需先启动代理，否则 `Proxy connection failed`）。
 2. **/ops 执行重新部署**：登录 `http://47.93.237.127/ops/` 对 `resonance` 一键部署（内部 = `git pull origin main` → `cd frontend && VITE_APP_BASE=/resonance npm run build` → rsync `dist` → `systemctl restart resonance`）。前端**必须在服务器带 `VITE_APP_BASE=/resonance` 构建**，禁止直接 scp 本地 dist（base 路径不同）。

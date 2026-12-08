@@ -1,4 +1,4 @@
-import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, ValueOverview, ValueBacktest, ValuePoolResponse, ValueKlineResponse, ValueIndicators, ValueScheduledTask, ValueStockTrades, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult, BottomOverview, BottomSeries, BottomBacktest, BottomScheduledTask, MaBuyOverview, MaBuyBacktest, MaBuyMatrix, MaBuyQuery } from './types'
+import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, ValueOverview, ValueBacktest, ValuePoolResponse, ValueKlineResponse, ValueIndicators, ValueScheduledTask, ValueStockTrades, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult, BottomOverview, BottomSeries, BottomBacktest, BottomScheduledTask, MaBuyOverview, MaBuyBacktest, MaBuyMatrix, MaBuyQuery, QuadOverview, QuadBacktest, QuadScheduledTask, QuadActions, GridInstrumentResponse, GridKlineResponse, GridPlanRequest, GridPlanResponse, GridSaved } from './types'
 
 const BASE = `${__APP_BASE__}/api`
 
@@ -171,6 +171,10 @@ export function fetchValuePool(): Promise<ValuePoolResponse> {
   return get('/value/pool', 90_000)
 }
 
+export function fetchValueActivePool(): Promise<ValuePoolResponse> {
+  return get('/value/active_pool', 90_000)
+}
+
 export function fetchValueKline(code: string): Promise<ValueKlineResponse> {
   return get(`/value/kline?code=${code}`, 60_000)
 }
@@ -251,6 +255,64 @@ export function refreshMaBuy(mode: 'seed' | 'full' = 'full'): Promise<{ started:
 
 export function fetchMaBuyRefreshStatus(): Promise<{ refresh: MaBuyOverview['refresh']; rows: Record<string, { rows: number; last: string }> }> {
   return get('/mabuy/refresh/status', 30_000)
+}
+
+// ---- 四标的策略(估值回归 510300/510500 + 趋势确认 159949/588000, 独立体系) ----
+export function fetchQuadOverview(): Promise<QuadOverview> {
+  return get('/quad/overview', 60_000)
+}
+
+export function fetchQuadBacktest(code: string): Promise<QuadBacktest> {
+  return get(`/quad/backtest?code=${code}`, 120_000)
+}
+
+export function fetchQuadActions(): Promise<QuadActions> {
+  return get('/quad/actions', 60_000)
+}
+
+export function fetchQuadScheduled(): Promise<QuadScheduledTask[]> {
+  return get('/quad/scheduled', 30_000)
+}
+
+export function refreshQuad(full = false): Promise<{ started: boolean; full?: boolean; reason?: string }> {
+  return post(`/quad/refresh?full=${full}`, undefined, 30_000)
+}
+
+export function fetchQuadRefreshStatus(): Promise<{
+  refresh: QuadOverview['refresh']
+  rows: Record<string, { rows: number; last: string }>
+  pb: Record<string, { rows: number; last?: string }>
+}> {
+  return get('/quad/refresh/status', 30_000)
+}
+
+// ---- 日K网格工作台(人定区间 / 程序画线 / 后续行情检验, 独立体系) ----
+export function fetchGridInstrument(code: string, refresh = false): Promise<GridInstrumentResponse> {
+  const q = refresh ? '&refresh=true' : ''
+  return get(`/grid/instrument?code=${code}${q}`, 120_000)
+}
+
+export function fetchGridKline(code: string, start?: string, end?: string): Promise<GridKlineResponse> {
+  const p = new URLSearchParams({ code })
+  if (start) p.set('start', start)
+  if (end) p.set('end', end)
+  return get(`/grid/kline?${p.toString()}`, 120_000)
+}
+
+export function postGridPlan(req: GridPlanRequest): Promise<GridPlanResponse> {
+  return post('/grid/plan', req, 180_000)
+}
+
+export function fetchGridSaved(): Promise<{ items: GridSaved[] }> {
+  return get('/grid/saved', 30_000)
+}
+
+export function saveGridConfig(body: Omit<GridSaved, 'id'>): Promise<{ item: GridSaved }> {
+  return post('/grid/saved', body, 30_000)
+}
+
+export function deleteGridConfig(id: number): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/grid/saved/${id}`, { method: 'DELETE' }, 30_000)
 }
 
 export function fetchEtfManageList(): Promise<EtfManageRow[]> {

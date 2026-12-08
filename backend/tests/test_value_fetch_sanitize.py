@@ -54,6 +54,26 @@ def test_parse_dividend_df_per_payment_and_nat():
     assert all(vf._DATE_RE.match(r["announce_date"]) or r["announce_date"] == "" for r in rows)
 
 
+def test_parse_dividend_df_split_rows():
+    """送转(TR 重建新增): 纯送转行(现金 NaN)入表 dps=0+split_factor; 现金+送转同行共存;
+    未执行行(除权日 NaT)拒收 — 旧版仅靠现金比例 NaN 拒收送转行会丢复权事件。"""
+    df = pd.DataFrame(
+        {
+            "报告期": ["2023-12-31", "2023-12-31", "2022-12-31"],
+            "现金分红-现金分红比例": [float("nan"), 3.0, 2.0],
+            "送转股份-送转总比例": [3.0, 0.0, float("nan")],
+            "预案公告日": [pd.Timestamp("2024-03-01"), pd.Timestamp("2024-03-01"), pd.Timestamp("2023-03-01")],
+            "除权除息日": [pd.Timestamp("2024-06-04"), pd.Timestamp("2024-06-05"), pd.NaT],
+        }
+    )
+    rows = vf._parse_dividend_df(df)
+    assert [(r["ex_date"], r["dps"], r["split_factor"]) for r in rows if r["ex_date"]] == [
+        ("2024-06-04", 0.0, 1.3),
+        ("2024-06-05", 0.3, 1.0),
+    ]
+    assert sum(1 for r in rows if not r["ex_date"]) == 1  # 未执行行仍入表(门 as-of 用), 复权重建只认有除权日行
+
+
 def test_parse_dividend_df_naT_string_compare_would_pass_gate():
     """回归防护: 净化后的日期串要么合法要么为空 — 空串被门忽略, 绝无 'NaT'>'2026' 的字典序漏洞。"""
     rows = vf._parse_dividend_df(

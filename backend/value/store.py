@@ -34,13 +34,17 @@ def get_stock_info(code: str) -> dict | None:
 
 
 def replace_dividends(code: str, rows: list[dict]) -> None:
-    """每笔分红独立存行(同财年中期+年报多笔), seq 按入参顺序编号。"""
+    """每笔分红独立存行(同财年中期+年报多笔), seq 按入参顺序编号。
+    split_factor: 送转因子(10送3→1.3, 无送转=1.0) — TR 复权重建需与现金分红同表同除权日。"""
     conn = get_connection()
     try:
         conn.execute("DELETE FROM value_dividend WHERE code=?", (code,))
         conn.executemany(
-            "INSERT OR REPLACE INTO value_dividend(code, fiscal_year, seq, dps, announce_date, ex_date) VALUES(?,?,?,?,?,?)",
-            [(code, r["fiscal_year"], i, r["dps"], r["announce_date"], r["ex_date"]) for i, r in enumerate(rows)],
+            "INSERT OR REPLACE INTO value_dividend(code, fiscal_year, seq, dps, announce_date, ex_date, split_factor) VALUES(?,?,?,?,?,?,?)",
+            [
+                (code, r["fiscal_year"], i, r["dps"], r["announce_date"], r["ex_date"], r.get("split_factor") or 1.0)
+                for i, r in enumerate(rows)
+            ],
         )
         conn.commit()
     finally:
@@ -132,6 +136,18 @@ def get_kline_view(code: str) -> KlineView:
             (code,),
         ).fetchall()
         return KlineView.from_rows(rows)
+    finally:
+        conn.close()
+
+
+def get_kline_rows9(code: str) -> list[tuple]:
+    """九元行升序(date,o,c,h,l,ao,ac,ah,al): TR 全量重建/迁移的读取入口。"""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT date, open, close, high, low, aopen, aclose, ahigh, alow FROM value_kline WHERE code=? ORDER BY date", (code,)
+        ).fetchall()
+        return [tuple(r) for r in rows]
     finally:
         conn.close()
 
@@ -274,8 +290,14 @@ def get_snapshot(code: str) -> dict | None:
     conn = get_connection()
     try:
         divs = [
-            {"fiscal_year": r["fiscal_year"], "dps": r["dps"], "announce_date": r["announce_date"], "ex_date": r["ex_date"]}
-            for r in conn.execute("SELECT * FROM value_dividend WHERE code=? ORDER BY fiscal_year", (code,))
+            {
+                "fiscal_year": r["fiscal_year"], "dps": r["dps"], "announce_date": r["announce_date"],
+                "ex_date": r["ex_date"], "split_factor": r["split_factor"],
+            }
+            for r in conn.execute(
+                "SELECT fiscal_year, dps, announce_date, ex_date, split_factor FROM value_dividend WHERE code=? ORDER BY fiscal_year",
+                (code,),
+            )
         ]
         roes = [
             {"fiscal_year": r["fiscal_year"], "roe": r["roe"], "disclose_date": r["disclose_date"]}

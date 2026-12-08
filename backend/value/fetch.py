@@ -3,31 +3,38 @@
 本机出口封锁 HTTP 明文与百度/乐咕, 实测可达源(2026-08):
 - 宇宙预筛: push2delay.eastmoney.com clist(延迟行情, 收盘确认策略无影响)
 - 行业/总股本: push2delay stock/get
-- K线双价: 腾讯 ifzq.gtimg.cn(HTTPS, 单次≤~640根故按 850 自然日分块):
-    RAW(不复权, 真实成交价, 永不随除权变化) + HFQ(后复权, 锚点在上市日,
-    历史值永不随新除权重算) — 日更对两序列均为纯追加, 根治 qfq 锚点漂移断层
+- K线: 腾讯 ifzq.gtimg.cn(HTTPS, 单次≤~640根故按 850 自然日分块) RAW 必拉;
+  复权价不再存腾讯 hfq — 2026-11-21 对抗性审计实证其为仿射复权 hfq=F·raw+D
+  (分红持现口径, 非除权日收益=raw×k, k<1), 直接作收益空间系统性压缩回撤/夏普;
+  改存 adjust.rebuild_tr_rows 重建的乘除红利再投资 TR(RAW+分红表, 锚点首存行),
+  腾讯 hfq 降为可选交叉验证源(反推配股等表外事件) — 科创板镜像缺 hfqday 键
+  不再阻塞日更(旧死循环: hfq 失败→fail-closed→个股永久停更)。
+  例外: 闲钱基金 511880 仍存腾讯 hfq(计息用收盘比, 仿射压缩方向保守且量级次要)。
 - PE-TTM 日线: datacenter.eastmoney.com RPT_VALUEANALYSIS_DET
-- 分红: akshare stock_fhps_detail_em(datacenter-web, HTTPS 可达), 每笔独立存行
+- 分红/送转: akshare stock_fhps_detail_em(datacenter-web, HTTPS 可达), 每笔独立存行
 - ROE: akshare stock_financial_analysis_indicator(新浪, HTTPS 可达)
 
-净化层(fail-closed): 日期/值域校验, 脏行拒收; 双价不变量(HFQ/RAW 比值≥1且
-单调不减, 有除权必增长)破坏则整只拒收; 抓取失败绝不清空存量。
+净化层(fail-closed): 日期/值域校验, 脏行拒收; RAW 缺窗/真失败整只拒收;
+抓取失败绝不清空存量。TR 重建 fail-open: hfq 缺失时仅表内事件重建(表为主源)。
 
 近似项(文档化):
 - 宇宙预筛用当前快照(市值/行业), 历史季度池仍以 as-of 基本面门判定(幸存者偏差无法离线消除, 结论中声明);
-- ROE 披露日缺失时用法定截止日(年报 FY+1-04-30)。
+- ROE 披露日缺失时用法定截止日(年报 FY+1-04-30);
+- 增量窗口内的表外事件(配股)待下次全量重建自愈; 除权日在分红表入库前掠过时
+  由 hfq 交叉验证触发该股分红刷新+全量重建自愈(hfq 不可用时待全量任务)。
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from value import cache, store
+from value import adjust, cache, store
 from value.config import IDLE_FUND_CODE, KLINE_START_YEAR, MCAP_MIN_YI, POOL_MONTHS, REAL_ESTATE_KEYWORDS
 from value.engine import build_pool
 
@@ -157,27 +164,42 @@ def _norm_date(v) -> str:
 
 
 def _parse_dividend_df(df) -> list[dict]:
-    """东财分红明细 → 每笔独立行 [{fiscal_year,dps,announce_date,ex_date}]。
+    """东财分红明细 → 每笔独立行 [{fiscal_year,dps,split_factor,announce_date,ex_date}]。
     同财年多笔(中期+年报)不在存储层聚合 — 聚合是引擎职责(check_gates 按财年求和),
-    存储层保留每笔事实(各自除权日/公告日), 旧版按财年归并会丢失后续笔的除权日。"""
+    存储层保留每笔事实(各自除权日/公告日), 旧版按财年归并会丢失后续笔的除权日。
+    split_factor = 1+送转总比例/10(10送3→1.3): 送转与现金可同行共存, 纯送转行 dps=0;
+    未执行行(除权日空)仍入表(预案公告日供安检门 as-of 判定), 复权重建只认有除权日的行;
+    无现金无送转行拒收。"""
     out: list[dict] = []
     for _, r in df.iterrows():
         fy_raw = str(r.get("报告期", ""))[:4]
-        ratio = r.get("现金分红-现金分红比例")  # 每 10 股派息
-        if not fy_raw.isdigit() or ratio is None:
-            continue  # 送转行现金比例为 NaN, 非现金分红不入表
+        if not fy_raw.isdigit():
+            continue
+        ex = _norm_date(r.get("除权除息日"))
+        dps = 0.0
+        ratio = r.get("现金分红-现金分红比例")
         try:
             dps = float(ratio) / 10.0
         except (TypeError, ValueError):
-            continue
-        if not 0 < dps < 1e4:  # NaN/负值/无穷/荒谬值一律拒收
-            continue
+            dps = 0.0
+        if math.isnan(dps) or not 0 <= dps < 1e4:  # NaN/负值/荒谬值一律拒收
+            dps = 0.0
+        split = 1.0
+        try:
+            split = 1.0 + float(r.get("送转股份-送转总比例")) / 10.0
+        except (TypeError, ValueError):
+            split = 1.0
+        if math.isnan(split) or not 0.5 <= split <= 3.0:  # 送转因子合理带(10送10=2.0 封顶有余)
+            split = 1.0
+        if dps <= 0 and abs(split - 1.0) < 1e-9:
+            continue  # 无现金无送转: 非复权事件
         out.append(
             {
                 "fiscal_year": int(fy_raw),
                 "dps": round(dps, 6),
+                "split_factor": round(split, 6),
                 "announce_date": _norm_date(r.get("预案公告日")),
-                "ex_date": _norm_date(r.get("除权除息日")),
+                "ex_date": ex,
             }
         )
     return sorted(out, key=lambda x: (x["fiscal_year"], x["ex_date"], x["announce_date"]))
@@ -361,7 +383,7 @@ def _merge_pair(raw_rows, hfq_rows, divs: list[tuple[str, float]] | None) -> tup
 
 
 def _fetch_kline_pair(code: str, divs: list[tuple[str, float]] | None = None) -> list[tuple]:
-    """全窗口 RAW+HFQ 双价K线(按 850 自然日分块规避单次~640根上限)。
+    """全窗口 RAW+腾讯HFQ 双价K线(511880 闲钱基金专用: 计息用 hfq 收盘比, 个股已改 _fetch_kline_tr)。
     窗口语义: 上市前的连续空窗(无键/无行)合法; 有数据窗口之后再现缺失 = 中途残缺 → 整只拒。
     任一块真失败或不变量破坏返回 [](fail-closed, 避免残缺/污染序列落库)。"""
     symbol = _symbol(code)
@@ -401,6 +423,59 @@ def _fetch_kline_pair(code: str, divs: list[tuple[str, float]] | None = None) ->
         print(f"[value-fetch] {code} 双价校验失败: {err}")
         return []
     return rows
+
+
+def _fetch_kline_tr(code: str, div_rows: list[dict] | None = None) -> list[tuple]:
+    """全窗口 RAW K线 + 本地 TR 复权重建(按 850 自然日分块规避单次~640根上限)。
+    RAW 缺窗/真失败 → [](fail-closed); hfq 为可选交叉验证源(反推配股等表外事件),
+    首窗即 KeyMissing/501 则整只放弃 hfq 请求(省限流), 仅表内重建(fail-open) —
+    科创板镜像缺 hfqday 键不再阻塞抓取(旧死循环根除)。"""
+    symbol = _symbol(code)
+    start = datetime(KLINE_START_YEAR, 1, 1)
+    end = datetime.now()
+    windows: list[tuple[str, str]] = []
+    cur = start
+    while cur <= end:
+        win_end = min(cur + timedelta(days=850), end)
+        windows.append((cur.strftime("%Y-%m-%d"), win_end.strftime("%Y-%m-%d")))
+        cur = win_end + timedelta(days=1)
+
+    def collect_raw(resps: list) -> list[tuple] | None:
+        seen_data = False
+        rows: list[tuple] = []
+        for (ws, we), d in zip(windows, resps):
+            r = _kline_rows(d, symbol, "", ws, we) if d is not None else []
+            if r:
+                seen_data = True
+                rows += r
+            elif seen_data:
+                return None  # 有数据后的缺失窗口 = 中途残缺, 整只拒收
+        return rows if seen_data else None
+
+    raw_resp: list = []
+    hfq_resp: list = []
+    hfq_alive = True
+    for ws, we in windows:
+        raw_resp.append(_tencent_kline(symbol, ws, we, fq=""))
+        if hfq_alive:
+            d = _tencent_kline(symbol, ws, we, fq="hfq")
+            hfq_resp.append(d)
+            if d is None:
+                hfq_alive = False
+        time.sleep(0.3)  # 限流: 风控敏感, 不宜提速(曾触发 501 封锁)
+    raw_all = collect_raw(raw_resp)
+    if not raw_all:
+        print(f"[value-fetch] {code} RAW K线拉取失败(全窗失败或中途残缺)")
+        return []
+    hfq_map: dict[str, float] = {}
+    for (ws, we), d in zip(windows, hfq_resp):
+        for r in _kline_rows(d, symbol, "hfq", ws, we) if d is not None else []:
+            hfq_map[r[0]] = r[2]
+    rows9 = [(d, o, c, h, l, o, c, h, l) for d, o, c, h, l in raw_all]
+    rebuilt, rep = adjust.rebuild_tr_rows(rows9, div_rows or [], hfq_map or None)
+    if rep["n_implied"]:
+        print(f"[value-fetch] {code} TR重建: hfq 反推表外事件 {rep['n_implied']} 个(k={rep['k']}) {rep['implied_dates'][:6]}")
+    return rebuilt
 
 
 # 腾讯行情多源: 主域被风控(501)时轮换镜像端点; fq=""为不复权, "hfq"为后复权
@@ -444,11 +519,10 @@ def fetch_stock(code: str, with_fundamentals: bool = True) -> dict:
     divs = _fetch_dividends(code)
     if divs is not None:
         store.replace_dividends(code, divs)
-    if divs is None:  # 分红拉取失败: 用库存除权日做K线校验(降级不中断)
+    if divs is None:  # 分红拉取失败: 用库存除权日做重建(降级不中断)
         snap = store.get_snapshot(code)
         divs = (snap or {}).get("dividends", [])
-    div_pairs = [(d["ex_date"], d["dps"]) for d in divs if d.get("ex_date") and (d.get("dps") or 0) > 0]
-    kline = _fetch_kline_pair(code, div_pairs)
+    kline = _fetch_kline_tr(code, divs)
     n_kl = store.replace_kline(code, kline) if kline else 0
     n_roe = n_pe = 0
     if with_fundamentals:
@@ -579,6 +653,54 @@ def _incremental_dual(code: str, since: str, today: str, last: tuple) -> int:
     return n["kline"]
 
 
+def _rebuild_tr_local(code: str, div_rows: list[dict]) -> int:
+    """本地全量 TR 重建(无网络): 表内事件 + 已存 TR 的 F 台阶日(合成送转行,
+    保留配股等表外事件烙印)。分红刷新/口径迁移后的自愈入口。"""
+    rows9 = store.get_kline_rows9(code)
+    if not rows9:
+        return 0
+    implied = adjust.extract_implied_from_tr(rows9, div_rows)
+    rebuilt, _rep = adjust.rebuild_tr_rows(rows9, div_rows + implied, None)
+    return store.replace_kline(code, rebuilt)
+
+
+def _incremental_tr(code: str, since: str, today: str, last: tuple) -> tuple[int, bool]:
+    """日更增量(个股): RAW 必拉, hfq 可选。新行以 adjust.extend_tr_rows 延伸 TR
+    (F 锚定库内末行, 单调不减 → 衔接守卫沿用)。返回 (新增行数, 是否需分红刷新+重建)。
+    hfq 交叉验证自愈: 新日 raw 跌≥0.5% 而 hfq 几乎持平(|hfq_ret|≤0.25|raw_ret|,
+    除权除息签名)且该日不在表内 → 分红表落后于除权日 → 调用方刷新分红并全量重建。"""
+    symbol = _symbol(code)
+    dr = _tencent_kline(symbol, since, today, fq="")
+    if dr is None:
+        return 0, False
+    raw_new = [r for r in _kline_rows(dr, symbol, "", since, today) if r[0] > since]
+    if not raw_new:
+        return 0, False  # 已是最新, 无新行
+    snap = store.get_snapshot(code) or {}
+    divs = snap.get("dividends", [])
+    ev = adjust.consolidate_events(divs)
+    need_refresh = False
+    dh = _tencent_kline(symbol, since, today, fq="hfq")
+    if dh is not None:
+        hfq_new = {r[0]: r[2] for r in _kline_rows(dh, symbol, "hfq", since, today)}
+        prev_c, prev_h = last[1], last[2]
+        for d, _o, c, _h, _l in raw_new:
+            h1 = hfq_new.get(d)
+            if h1 and prev_h and prev_c and c / prev_c - 1 <= -0.005 and abs(h1 / prev_h - 1) <= 0.25 * abs(c / prev_c - 1) and d not in ev:
+                need_refresh = True
+            prev_c = c
+            prev_h = h1 or prev_h
+    prev_row = (last[0], 0.0, last[1], 0.0, 0.0, 0.0, last[2], 0.0, 0.0)
+    new9 = adjust.extend_tr_rows(prev_row, raw_new, divs)
+    r_last = last[2] / last[1] if last[1] else 1.0
+    r_new = new9[0][6] / new9[0][2]
+    if not (0.5 * r_last <= r_new <= 2.5 * r_last):
+        print(f"[value-daily] {code} TR 衔接守卫触发({r_last:.4f}->{r_new:.4f}) → 全量重拉自愈")
+        n = fetch_stock(code, with_fundamentals=False)
+        return n["kline"], False
+    return store.upsert_kline(code, new9), need_refresh
+
+
 def job_value_daily_fetch(progress) -> dict:
     """日更轻量路径: 每只仅拉最新K线窗(自该股最新日起) + PE增量首页,
     不拉分红/ROE(仅季报披露期变化, 由全量任务覆盖)。约 2 请求/只, 618 只≈10分钟。
@@ -612,7 +734,13 @@ def job_value_daily_fetch(progress) -> dict:
                 n = fetch_stock(code, with_fundamentals=not since)
                 n_kl = n["kline"]
             else:
-                n_kl = _incremental_dual(code, since, today, last)
+                n_kl, need_refresh = _incremental_tr(code, since, today, last)
+                if need_refresh:  # 除权日掠过分红表: 刷新分红+本地全量重建自愈
+                    divs2 = _fetch_dividends(code)
+                    if divs2 is not None:
+                        store.replace_dividends(code, divs2)
+                        n_kl = _rebuild_tr_local(code, divs2)
+                        print(f"[value-daily] {code} 分红刷新+TR 重建自愈 {n_kl} 行")
             pe_since = store.pe_max_date(code) or f"{KLINE_START_YEAR}-01-01"
             new_pe = _fetch_pe_since(code, pe_since)
             if new_pe:

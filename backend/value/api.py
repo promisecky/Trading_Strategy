@@ -208,6 +208,7 @@ def _invalidate() -> None:
     _CACHE.update(ts=0.0, data=None)
     _STATE_CACHE.update(ts=0.0, key=None, data=None)
     _POOL_CACHE.update(ts=0.0, data=None)
+    _ACTIVE_POOL_CACHE.update(ts=0.0, data=None)
     _STOCK_CACHE.update(ts=0.0, fp=None, data={})
     if not _BACKGROUND_DISABLED:
         threading.Thread(target=lambda: _live_state(), daemon=True).start()
@@ -371,15 +372,17 @@ def _carry_closes(kl: dict[str, dict], dates: list[str]) -> list[float | None]:
     return cs
 
 
-def _pool_cards() -> list[dict]:
-    """股票池卡片(对标 ETF 流向分析卡): 价格/涨跌/PE/股息率/市值/ROE/恐慌指标。"""
+def _pool_cards(pool_rows: list[dict] | None = None) -> list[dict]:
+    """股票池卡片(对标 ETF 流向分析卡): 价格/涨跌/PE/股息率/市值/ROE/恐慌指标。
+    pool_rows 缺省=预览池(store.latest_pool, 每日门重判); 传入活跃池冻结名单时
+    gates 为冻结日 as-of 快照(入池理由), 指标仍为最新日。"""
     inp = _inputs()
     dates = inp["dates"]
     if len(dates) < 2:
         return []
-    last, prev = dates[-1], dates[-2]
+    last = dates[-1]
     cutoff = (datetime.strptime(last, "%Y-%m-%d") - timedelta(days=DY_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
-    rebuild_date, pool = store.latest_pool()
+    pool = pool_rows if pool_rows is not None else store.latest_pool()[1]
     st = _live_state()
     holding = set((st.get("final") or {}).get("positions", {}).keys()) if st.get("ready") else set()
     active_pool = {p["code"] for p in ((st.get("final") or {}).get("pool", []) if st.get("ready") else [])}
@@ -444,6 +447,7 @@ def _pool_cards() -> list[dict]:
 
 
 _POOL_CACHE: dict = {"ts": 0.0, "data": None}
+_ACTIVE_POOL_CACHE: dict = {"ts": 0.0, "data": None}
 
 
 @router.get("/pool")
@@ -458,6 +462,27 @@ def value_pool():
         "hl_ready": not store.codes_missing_hl(),  # K线高低价升级是否完成(前端渲染模式提示)
     }
     _POOL_CACHE.update(ts=now, data=out)
+    return out
+
+
+@router.get("/active_pool")
+def value_active_pool():
+    """活跃池(季度首日冻结)卡片: 与预览池同构, 但成员=回测末日生效池,
+    gates 为冻结日 as-of 快照(入池理由), 指标为最新日 — 前端"活跃池"视图数据源。"""
+    now = time.time()
+    if _ACTIVE_POOL_CACHE["data"] is not None and now - _ACTIVE_POOL_CACHE["ts"] < _CACHE_TTL:
+        return _ACTIVE_POOL_CACHE["data"]
+    st = _live_state()
+    if not st.get("ready"):
+        raise HTTPException(status_code=404, detail="无可用回测状态, 先运行 value_fetch_data")
+    final_pool = (st.get("final") or {}).get("pool", [])
+    rb = st["pool_rebuilds"][-1] if st["pool_rebuilds"] else None
+    out = {
+        "rebuild_date": rb["date"] if rb else None,
+        "cards": _pool_cards(final_pool),
+        "hl_ready": not store.codes_missing_hl(),
+    }
+    _ACTIVE_POOL_CACHE.update(ts=now, data=out)
     return out
 
 

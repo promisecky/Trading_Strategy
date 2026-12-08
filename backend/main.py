@@ -18,8 +18,10 @@ from base.api.sentiment import router as sentiment_router
 from base.api.static import mount_frontend
 from base.scheduler.tasks import start_scheduler, stop_scheduler
 from bottom.api import router as bottom_router
+from grid.api import router as grid_router
 from mabuy.api import router as mabuy_router
 from portfolio.api import router as portfolio_router
+from quad.api import router as quad_router
 from resonance.api import router as resonance_router
 from supply.api import router as supply_router
 from value.api import router as value_router
@@ -55,6 +57,8 @@ for router in (
     value_router,
     bottom_router,
     mabuy_router,
+    quad_router,
+    grid_router,
 ):
     app.include_router(router)
 

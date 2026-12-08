@@ -29,9 +29,13 @@ function MetricRow({ label, value, tone }: { label: string; value: string; tone?
   )
 }
 
-export default function ValuePoolCardView({ card, onShowKline }: {
+export default function ValuePoolCardView({ card, onShowKline, showActiveTag = false, nextAction = null }: {
   card: PoolCard
   onShowKline: (code: string) => void
+  /** 预览池视图下标记"活跃池内"(可交易资格); 活跃池视图内全员皆是不必标 */
+  showActiveTag?: boolean
+  /** 收盘信号 → 次一交易日开盘执行: 卡片高亮 + 醒目角标 */
+  nextAction?: 'buy' | 'sell' | null
 }) {
   const chg = card.change_pct
   const changeColor = chg != null && chg >= 0 ? 'text-red-400' : 'text-green-400'
@@ -39,9 +43,25 @@ export default function ValuePoolCardView({ card, onShowKline }: {
   return (
     <div
       onClick={() => onShowKline(card.code)}
-      className="bg-gray-900 border border-gray-800 rounded-lg p-4 cursor-pointer hover:border-gray-600 transition-colors"
+      className={`bg-gray-900 border rounded-lg p-4 cursor-pointer transition-colors ${
+        nextAction === 'buy'
+          ? 'border-red-500/70 ring-1 ring-red-500/40 hover:border-red-400'
+          : nextAction === 'sell'
+            ? 'border-amber-500/70 ring-1 ring-amber-500/40 hover:border-amber-400'
+            : 'border-gray-800 hover:border-gray-600'
+      }`}
       title="点击查看该股 K 线与买卖点"
     >
+      {nextAction && (
+        <div className={`-mt-1 mb-2 rounded px-2 py-1 text-xs font-bold flex items-center gap-1.5 ${
+          nextAction === 'buy' ? 'bg-red-500/20 text-red-300' : 'bg-amber-500/20 text-amber-300'
+        }`}>
+          <span className={`inline-block w-1.5 h-1.5 rounded-full animate-pulse ${
+            nextAction === 'buy' ? 'bg-red-400' : 'bg-amber-400'
+          }`} />
+          {nextAction === 'buy' ? '收盘信号 · 次一交易日开盘买入' : '收盘信号 · 次一交易日开盘卖出'}
+        </div>
+      )}
       <div className="flex items-center justify-between mb-2">
         <div className="min-w-0">
           <span className="font-medium text-sm text-white truncate">{card.name ?? card.code}</span>
@@ -50,6 +70,18 @@ export default function ValuePoolCardView({ card, onShowKline }: {
         <div className="flex items-center gap-1.5 shrink-0">
           {card.holding && (
             <span className="px-2 py-0.5 rounded text-xs font-medium bg-sky-500/20 text-sky-400">持仓中</span>
+          )}
+          {showActiveTag && card.in_active_pool && (
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/20 text-emerald-400"
+              title="在本季度活跃池内, 具备买入资格">
+              活跃池
+            </span>
+          )}
+          {showActiveTag && !card.in_active_pool && (
+            <span className="px-2 py-0.5 rounded text-xs font-medium bg-gray-700/40 text-gray-400"
+              title="仅预览池观察: 未入本季度活跃池, 待季度首日重建重判">
+              仅预览
+            </span>
           )}
           <PanicBadge bias={card.bias} z={card.z} />
         </div>

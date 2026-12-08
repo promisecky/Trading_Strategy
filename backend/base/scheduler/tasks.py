@@ -194,10 +194,43 @@ def start_scheduler() -> None:
         id="bottom_freshness_guard",
         replace_existing=True,
     )
+    # ---- 四标的策略(510300/510500/159949/588000)定时任务: 独立链, 仅写 quad_* 表 ----
+    from quad.fetch import task_quad_daily_update, task_quad_freshness_guard
+
+    scheduler.add_job(
+        _to_thread(trading_day_guard(task_quad_daily_update)),
+        CronTrigger(hour=16, minute=20, day_of_week="mon-fri"),
+        id="quad_daily_update",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        _to_thread(trading_day_guard(task_quad_freshness_guard)),
+        CronTrigger(hour="17-23", minute=20, day_of_week="mon-fri"),
+        id="quad_freshness_guard",
+        replace_existing=True,
+    )
     scheduler.start()
     print("[SCHEDULER] started")
     threading.Thread(target=_value_startup_catchup, daemon=True).start()
     threading.Thread(target=_bottom_startup_catchup, daemon=True).start()
+    threading.Thread(target=_quad_startup_catchup, daemon=True).start()
+
+
+def _quad_startup_catchup() -> None:
+    """启动补跑: 四标的任一落后于最近交易日即追更(增量秒级, 未种子时暂不自动拉全量)。"""
+    time.sleep(25)
+    try:
+        from quad import store
+        from quad.fetch import task_quad_freshness_guard
+
+        if not store.codes_with_rows():
+            print("[SCHEDULER] quad 未种子, 跳过启动补跑(页面点拉取数据首次建库)")
+            return
+        res = task_quad_freshness_guard()
+        if not res.get("fresh"):
+            print("[SCHEDULER] quad catch-up done")
+    except Exception as e:  # noqa: BLE001
+        print(f"[SCHEDULER] quad catch-up failed: {type(e).__name__} {e}")
 
 
 def _bottom_startup_catchup() -> None:

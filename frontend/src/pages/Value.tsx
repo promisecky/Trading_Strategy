@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueries } from '@tanstack/react-query'
 import {
-  fetchValueOverview, fetchValueBacktest, fetchValuePool, fetchValueKline, fetchValueIndicators,
+  fetchValueOverview, fetchValueBacktest, fetchValuePool, fetchValueActivePool, fetchValueKline, fetchValueIndicators,
   fetchValueScheduled, fetchValueStockTrades, fetchDataJobs, startDataJob,
 } from '../api/client'
 import type { ValueScheduledTask } from '../api/types'
@@ -55,6 +55,7 @@ function StatCard({ label, value, sub, tone }: {
 
 export default function Value() {
   const [tab, setTab] = useState<'pool' | 'backtest' | 'kline' | 'mabuy' | 'admin'>('pool')
+  const [poolView, setPoolView] = useState<'preview' | 'active'>('preview')
   const [klineCodes, setKlineCodes] = useState<string[]>([])
   const [range, setRange] = useState<{ start?: string; end?: string }>({})
   const btStart = range.start && range.start >= '2018-01-01' ? range.start : '2018-01-01'
@@ -66,6 +67,7 @@ export default function Value() {
     refetchOnWindowFocus: false,
   })
   const poolQ = useQuery({ queryKey: ['valuePool'], queryFn: fetchValuePool, staleTime: 5 * 60_000, refetchOnWindowFocus: false })
+  const activePoolQ = useQuery({ queryKey: ['valueActivePool'], queryFn: fetchValueActivePool, staleTime: 5 * 60_000, refetchOnWindowFocus: false })
   const jobsQ = useQuery({ queryKey: ['dataJobs'], queryFn: fetchDataJobs, refetchInterval: tab === 'admin' ? 5000 : false })
   const scheduledQ = useQuery({
     queryKey: ['valueScheduled'],
@@ -87,18 +89,22 @@ export default function Value() {
   const runJob = (task: string) => startDataJob({ task })
 
   const cards = poolQ.data?.cards ?? []
+  const activeCards = activePoolQ.data?.cards ?? []
+  const activeRebuild = activePoolQ.data?.rebuild_date ?? ov?.last_rebuild?.date ?? '-'
+  const shownCards = poolView === 'preview' ? cards : activeCards
   const heldCodes = Object.keys(ov?.positions ?? {})
   // 代码→名称映射(池卡片 + 持仓增强), 供勾选栏/持仓条展示
   const nameOf = (code: string) =>
-    cards.find(c => c.code === code)?.name ?? (ov?.positions ?? {})[code]?.name ?? ''
+    cards.find(c => c.code === code)?.name ?? activeCards.find(c => c.code === code)?.name
+    ?? (ov?.positions ?? {})[code]?.name ?? ''
   // 信号日净值映射: 交易仓位占比 = 归一金额 ÷ 信号日净值
   const equityByDate = useMemo(() => {
     const m = new Map<string, number>()
     for (const h of backtest.data?.history ?? []) m.set(h.date, h.equity)
     return m
   }, [backtest.data])
-  // K线栏候选 = 股票池 ∪ 当前持仓
-  const klineCandidates = [...new Set([...cards.map(c => c.code), ...heldCodes])]
+  // K线栏候选 = 股票池(预览∪活跃) ∪ 当前持仓
+  const klineCandidates = [...new Set([...cards.map(c => c.code), ...activeCards.map(c => c.code), ...heldCodes])]
 
   const klineResults = useQueries({
     queries: klineCodes.map(code => ({
@@ -128,6 +134,9 @@ export default function Value() {
 
   // 标题与 tab 栏对所有分支复用(包括价值回归数据未就绪时仍可查看破线策略)
   const sig = ov?.signals
+  // 收盘信号 → 次一交易日开盘执行: 代码→信号映射(卡片高亮 + 顶部提醒条)
+  const buyByCode = new Map((sig?.buys ?? []).map(b => [b.code, b]))
+  const sellByCode = new Map((sig?.sells ?? []).map(s => [s.code, s]))
   const pageTitle = (
     <div className="flex items-center gap-3 flex-wrap">
       <div>
@@ -152,7 +161,7 @@ export default function Value() {
     <div className="flex gap-1 border-b border-gray-800 flex-wrap">
       {(
         [
-          ['pool', `股票池 (${cards.length || ov?.pool_size || 0})`],
+          ['pool', `股票池 (${shownCards.length || ov?.pool_size || 0})`],
           ['backtest', '组合回测'],
           ['kline', `个股K线${klineCodes.length ? ` (${klineCodes.length})` : ''}`],
           ['mabuy', '破线买入(实验)'],
@@ -217,6 +226,24 @@ export default function Value() {
       {pageTitle}
       {tabBar}
 
+      {/* ---------------- 收盘信号 → 次一交易日开盘执行 醒目提醒 ---------------- */}
+      {sig && (sig.buys.length > 0 || sig.sells.length > 0) && (
+        <div className="bg-red-950/50 border border-red-700/60 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap text-xs">
+          <span className="text-red-300 font-bold">📌 收盘信号(数据日 {ov.last_date}) · 次一交易日开盘执行:</span>
+          {sig.buys.map(b => (
+            <span key={`b-${b.code}`} className="px-2 py-0.5 rounded bg-red-500/25 text-red-200 font-semibold">
+              买入 {nameOf(b.code) || b.code}({b.code}) · {b.kind === 'main' ? '主信号' : '侧门'} · bias {b.bias.toFixed(3)}
+            </span>
+          ))}
+          {sig.sells.map(s => (
+            <span key={`s-${s.code}`} className="px-2 py-0.5 rounded bg-amber-500/25 text-amber-200 font-semibold">
+              卖出 {nameOf(s.code) || s.code}({s.code}) · 规则{s.rule}
+            </span>
+          ))}
+          <span className="text-red-400/70 ml-auto">买入金额 = 末日总资产 ÷ 5/笔 · 一字涨停买不进则放弃</span>
+        </div>
+      )}
+
       {/* ---------------- 时间范围设置栏(作用于回测区间 + K线/指标图缩放) ---------------- */}
       {(tab === 'backtest' || tab === 'kline') && (
         <div className="bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 flex items-center gap-3 flex-wrap text-xs">
@@ -248,19 +275,42 @@ export default function Value() {
       {/* ---------------- 栏一: 股票池卡片(对标 ETF 流向分析) ---------------- */}
       {tab === 'pool' && (
         <div className="space-y-3">
-          <div className="flex items-center gap-3 flex-wrap text-xs text-gray-500">
-            <span>季度首日(1/4/7/10月)七道门重建 · 点击卡片查看该股 K 线与买卖点</span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex rounded border border-gray-700 overflow-hidden">
+              <button onClick={() => setPoolView('preview')}
+                className={`px-3 py-1.5 text-xs transition-colors ${
+                  poolView === 'preview' ? 'bg-sky-600/30 text-sky-300' : 'bg-gray-900 text-gray-500 hover:text-gray-300'
+                }`}>
+                预览池 ({cards.length || '-'}) · 每日重判
+              </button>
+              <button onClick={() => setPoolView('active')}
+                className={`px-3 py-1.5 text-xs transition-colors ${
+                  poolView === 'active' ? 'bg-emerald-600/30 text-emerald-300' : 'bg-gray-900 text-gray-500 hover:text-gray-300'
+                }`}>
+                活跃池 ({activeCards.length || ov?.pool_size || '-'}) · 冻结 {activeRebuild}
+              </button>
+            </div>
+            <span className="text-xs text-gray-500">
+              {poolView === 'preview'
+                ? '预览池: 每日收盘后六道门 as-of 重判, 仅观察候选变化, 不具备买入资格'
+                : `活跃池: ${activeRebuild} (季度首日) 冻结, 是唯一买入候选来源; 门标签为冻结日 as-of 快照, 指标为最新日`}
+              · 点击卡片查看该股 K 线与买卖点
+            </span>
             {!poolQ.data?.hl_ready && (
-              <span className="text-amber-400/80">K线高低价升级抓取中, K线栏暂以折线显示</span>
+              <span className="text-amber-400/80 text-xs">K线高低价升级抓取中, K线栏暂以折线显示</span>
             )}
           </div>
-          {poolQ.isLoading ? (
+          {(poolView === 'preview' ? poolQ.isLoading : activePoolQ.isLoading) ? (
             <div className="text-gray-500 text-center py-16">股票池指标加载中(首次约 30 秒)...</div>
-          ) : cards.length === 0 ? (
+          ) : shownCards.length === 0 ? (
             <div className="text-gray-500 text-center py-16">当前无入池标的 — 可点「重建池」刷新</div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
-              {cards.map(c => <ValuePoolCardView key={c.code} card={c} onShowKline={showKline} />)}
+              {shownCards.map(c => (
+                <ValuePoolCardView key={c.code} card={c} onShowKline={showKline}
+                  showActiveTag={poolView === 'preview'}
+                  nextAction={buyByCode.has(c.code) ? 'buy' : sellByCode.has(c.code) ? 'sell' : null} />
+              ))}
             </div>
           )}
         </div>
@@ -315,6 +365,11 @@ export default function Value() {
                         )}
                         {p.weight_pct != null && <span className="text-sky-400 ml-1">仓位 {p.weight_pct}%</span>}
                         <span className="text-gray-600 ml-1">@{p.buy_date} 起</span>
+                        {sellByCode.has(code) && (
+                          <span className="ml-1 px-1 py-0.5 rounded bg-amber-500/25 text-amber-300 font-semibold">
+                            次日开盘卖出
+                          </span>
+                        )}
                         {!inPool && (
                           <span className="text-amber-400 ml-1" title="季度重建后已不在新池: 不强制卖, 继续按①动态止损/②移动止盈/③bias≥1.08 三规则持有; 卖出后不再买回">
                             出池·持有至卖出规则
