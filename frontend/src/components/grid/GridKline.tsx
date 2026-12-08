@@ -4,7 +4,7 @@ import type { GridBar, GridTrade } from '../../api/types'
 
 /** 日K网格工作台图表: 不复权蜡烛图 + 冻结档价 + 定价区间底纹 + 回放买卖点。
  *  拖选: 点击"框选区间"后由 ECharts brush(lineX) 取首尾索引换算成日期。 */
-export default function GridKline({ bars, lines, priceDecimals = 2, selection, trades = [], nextBuy, nextSell, selecting, onSelect, height = 420 }: {
+export default function GridKline({ bars, lines, priceDecimals = 2, selection, trades = [], nextBuy, nextSell, stopLine, selecting, onSelect, height = 420 }: {
   bars: GridBar[]
   lines?: number[]
   priceDecimals?: number
@@ -12,6 +12,7 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
   trades?: GridTrade[]
   nextBuy?: number | null
   nextSell?: number | null
+  stopLine?: number | null
   selecting?: boolean
   onSelect?: (start: string, end: string) => void
   height?: number
@@ -70,6 +71,16 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
         yAxis: nextSell,
         lineStyle: { color: '#fb7185', width: 1.4, type: 'solid', opacity: 0.95 },
         label: { show: true, position: 'insideStartTop', formatter: `下一卖 ${nextSell.toFixed(priceDecimals)}`, color: '#fb7185', fontSize: 9, backgroundColor: 'rgba(17,24,39,0.75)', padding: [1, 3] },
+      })
+    }
+    if (stopLine != null && stopLine > 0) {
+      lineMarks.push({
+        yAxis: stopLine,
+        lineStyle: { color: '#f59e0b', width: 1.2, type: 'dotted', opacity: 0.9 },
+        label: {
+          show: true, position: 'insideEndBottom', formatter: `止损 ${stopLine.toFixed(priceDecimals)}`,
+          color: '#fbbf24', fontSize: 9, backgroundColor: 'rgba(17,24,39,0.8)', padding: [1, 3],
+        },
       })
     }
 
@@ -177,7 +188,7 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
         },
       ],
     }
-  }, [bars, dates, lines, selection?.start, selection?.end, trades, nextBuy, nextSell, priceDecimals])
+  }, [bars, dates, lines, selection?.start, selection?.end, trades, nextBuy, nextSell, stopLine, priceDecimals])
 
   return (
     <ReactECharts

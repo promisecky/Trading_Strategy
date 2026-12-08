@@ -347,6 +347,9 @@ export default function Grid() {
             trades={showPlan ? (plan!.replay?.trades ?? []) : []}
             nextBuy={showPlan ? plan!.next_buy : null}
             nextSell={showPlan ? plan!.next_sell : null}
+            stopLine={showPlan && plan!.stop?.mode === 'line'
+              ? plan!.grid!.lines[0] * (1 - (plan!.stop?.pct ?? 0))
+              : null}
             selecting={selecting}
             onSelect={onSelectRange}
           />
