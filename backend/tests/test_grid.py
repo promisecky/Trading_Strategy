@@ -25,7 +25,7 @@ from grid.engine import (
     size_position,
     trend_check,
 )
-from grid.sources import _parse_suggest
+from grid.sources import _parse_suggest, _py
 
 FIXTURE = Path(__file__).parent / "fixtures" / "grid_603009.json"
 
@@ -227,3 +227,12 @@ def test_parse_suggest_filters_index_and_unsupported():
     etf = next(i for i in items if i["code"] == "510300")
     assert etf["kind"] == "etf" and etf["supported"] is True
     assert etf["name"] == "沪深300ETF华泰柏瑞"  # 新浪高亮空格已去除
+
+
+def test_pinyin_initials_for_search():
+    """拼音首字母: 中文取首字母, 数字/字母段整段保留(沪深300ETF→hs300etfhtbr)。"""
+    assert _py("蔚蓝锂芯")[0] == "wllx"
+    assert _py("北特科技")[0] == "btkj"
+    assert _py("沪深300ETF华泰柏瑞")[0] == "hs300etfhtbr"
+    assert _py("180治理ETF交银")[0] == "180zletfjy"
+    assert _py("贵州茅台")[0] == "gzmt"

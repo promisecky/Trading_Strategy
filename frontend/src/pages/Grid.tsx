@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   fetchGridInstrument, fetchGridKline, postGridPlan, fetchGridSaved, saveGridConfig, deleteGridConfig, fetchGridSearch,
 } from '../api/client'
@@ -96,6 +96,8 @@ export default function Grid() {
   const [suggests, setSuggests] = useState<GridSearchItem[]>([])
   const [suggestFor, setSuggestFor] = useState('')  // 候选对应的关键词, 防旧结果闪存
   const [activeIdx, setActiveIdx] = useState(0)
+  const searchSeq = useRef(0)          // 请求序号: 只让最新一次请求写状态
+  const searchAbort = useRef<AbortController | null>(null)
 
   const patch = useCallback((p: Partial<Form>) => setForm(f => ({ ...f, ...p })), [])
   const meta = kline?.meta
@@ -173,24 +175,32 @@ export default function Grid() {
     void refreshSaved()
   }, [loadCode, refreshSaved])
 
-  // 输入变化 → 防抖模糊搜索(拼音首字母/中文名/代码)
+  // 输入变化 → 防抖模糊搜索(本地索引优先, 拼音首字母/中文名/代码); 带请求序号防竞态
   useEffect(() => {
     const q = form.code.trim()
     if (!openList || q.length === 0) {
+      searchSeq.current += 1  // 作废在飞请求
+      searchAbort.current?.abort()
       setSuggests([])
+      setSearching(false)
       return
     }
+    setSearching(true)  // 防抖窗口内也保持"搜索中", 避免闪"无匹配"
     const timer = setTimeout(async () => {
-      setSearching(true)
+      const seq = ++searchSeq.current
+      searchAbort.current?.abort()
+      const ctrl = new AbortController()
+      searchAbort.current = ctrl
       try {
-        const r = await fetchGridSearch(q, 10)
+        const r = await fetchGridSearch(q, 10, ctrl.signal)
+        if (seq !== searchSeq.current) return  // 旧响应直接丢弃
         setSuggests(r.items)
         setSuggestFor(q)
         setActiveIdx(0)
       } catch {
-        setSuggests([])
+        if (seq === searchSeq.current) setSuggests([])
       } finally {
-        setSearching(false)
+        if (seq === searchSeq.current) setSearching(false)
       }
     }, 220)
     return () => clearTimeout(timer)
@@ -313,7 +323,7 @@ export default function Grid() {
               className="bg-gray-950 border border-gray-700 rounded px-3 py-1.5 text-sm text-white w-56"
               placeholder="如 603009 / 北特 / btkj"
             />
-            {openList && (visibleSuggests.length > 0 || searching) && (
+            {openList && typed.length > 0 && (
               <div className="absolute z-30 mt-1 w-80 max-h-80 overflow-y-auto rounded border border-gray-700 bg-gray-900 shadow-2xl">
                 {searching && visibleSuggests.length === 0 && (
                   <div className="px-3 py-2 text-xs text-gray-500">搜索中…</div>
@@ -339,7 +349,9 @@ export default function Grid() {
                   </button>
                 ))}
                 {!searching && visibleSuggests.length === 0 && (
-                  <div className="px-3 py-2 text-xs text-gray-500">无匹配 (可试 btkj / 北特 / 603009)</div>
+                  <div className="px-3 py-2 text-xs text-gray-500">
+                    无匹配{/^\d{6}$/.test(typed) ? ` · 按 Enter 直接加载 ${typed}` : ' (可试 btkj / 北特 / 603009)'}
+                  </div>
                 )}
               </div>
             )}

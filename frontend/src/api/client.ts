@@ -19,20 +19,23 @@ async function parseError(res: Response): Promise<Error> {
 // 请求超时兜底: 后端未就绪/接口慢时不让页面无限挂起, 由 React Query 重试恢复
 const DEFAULT_TIMEOUT_MS = 20_000
 
-async function request<T>(path: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, timeoutMs = DEFAULT_TIMEOUT_MS, signal?: AbortSignal): Promise<T> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  const onAbort = () => ctrl.abort()
+  signal?.addEventListener('abort', onAbort)
   try {
     const res = await fetch(`${BASE}${path}`, { ...init, signal: ctrl.signal })
     if (!res.ok) throw await parseError(res)
     return res.json()
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
-async function get<T>(path: string, timeoutMs?: number): Promise<T> {
-  return request<T>(path, undefined, timeoutMs)
+async function get<T>(path: string, timeoutMs?: number, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, undefined, timeoutMs, signal)
 }
 
 async function post<T>(path: string, body?: unknown, timeoutMs?: number): Promise<T> {
@@ -303,9 +306,9 @@ export function postGridPlan(req: GridPlanRequest): Promise<GridPlanResponse> {
   return post('/grid/plan', req, 180_000)
 }
 
-export function fetchGridSearch(q: string, limit = 10): Promise<{ items: GridSearchItem[] }> {
+export function fetchGridSearch(q: string, limit = 10, signal?: AbortSignal): Promise<{ items: GridSearchItem[] }> {
   const p = new URLSearchParams({ q, limit: String(limit) })
-  return get(`/grid/search?${p.toString()}`, 20_000)
+  return get(`/grid/search?${p.toString()}`, 8_000, signal)
 }
 
 export function fetchGridSaved(): Promise<{ items: GridSaved[] }> {

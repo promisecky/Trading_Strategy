@@ -70,8 +70,20 @@ def _load_meta(code: str, refresh: bool = False) -> dict:
 
 @router.get("/search")
 def search(q: str, limit: int = 12) -> dict:
-    """模糊搜索: 代码 / 中文名 / 拼音首字母(如 btkj→北特科技, hkw→海康威视)。"""
-    return {"items": sources.search_symbols(q, max(1, min(limit, 30)))}
+    """模糊搜索: 代码 / 中文名 / 拼音首字母(如 btkj→北特科技, wllx→蔚蓝锂芯)。
+
+    本地索引(全 A 股 + 场内 ETF, 带拼音)命中即返回(毫秒级); 未命中才回退在线联想。
+    """
+    items = sources.search_symbols(q, max(1, min(limit, 30)))
+    return {"items": items,
+            "index": {"size": store.symbol_count(), "age_hours": round(store.symbol_age_hours(), 2)}}
+
+
+@router.post("/symbols/refresh")
+def symbols_refresh() -> dict:
+    """手动重建本地标的索引(新股/改名后立即生效; 平时 7 天自动重建一次)。"""
+    started = sources.refresh_symbols_async()
+    return {"started": started, "size": store.symbol_count()}
 
 
 @router.get("/instrument")

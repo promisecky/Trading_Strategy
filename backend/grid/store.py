@@ -72,6 +72,18 @@ def init_tables() -> None:
                 created_at    TEXT DEFAULT (datetime('now','localtime')),
                 updated_at    TEXT DEFAULT (datetime('now','localtime'))
             );
+
+            CREATE TABLE IF NOT EXISTS grid_symbol (
+                code       TEXT PRIMARY KEY,
+                name       TEXT,
+                py         TEXT,   -- 拼音首字母(wllx = 蔚蓝锂芯)
+                py_full    TEXT,   -- 全拼(wllanlixin), 便于输全拼也能搜
+                kind       TEXT,
+                market     TEXT,
+                updated_at TEXT DEFAULT (datetime('now','localtime'))
+            );
+            CREATE INDEX IF NOT EXISTS idx_grid_symbol_py ON grid_symbol(py);
+            CREATE INDEX IF NOT EXISTS idx_grid_symbol_name ON grid_symbol(name);
             """
         )
         # 老库补列(建表语句的 IF NOT EXISTS 不会改已存在的表)
@@ -206,5 +218,92 @@ def delete_saved(item_id: int) -> bool:
         cur = conn.execute("DELETE FROM grid_saved WHERE id=?", (item_id,))
         conn.commit()
         return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- 本地标的索引
+
+def replace_symbols(rows: list[tuple]) -> int:
+    """重建本地标的索引: rows=(code, name, py, py_full, kind, market)。"""
+    init_tables()
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM grid_symbol")
+        conn.executemany(
+            "INSERT OR REPLACE INTO grid_symbol(code, name, py, py_full, kind, market) VALUES(?,?,?,?,?,?)",
+            rows,
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return len(rows)
+
+
+def symbol_count() -> int:
+    init_tables()
+    conn = get_connection()
+    try:
+        r = conn.execute("SELECT COUNT(*) n FROM grid_symbol").fetchone()
+        return int(r["n"]) if r else 0
+    finally:
+        conn.close()
+
+
+def symbol_age_hours() -> float:
+    """索引新鲜度(小时); 空表返回极大值。"""
+    init_tables()
+    conn = get_connection()
+    try:
+        r = conn.execute("SELECT MAX(updated_at) t FROM grid_symbol").fetchone()
+        if not r or not r["t"]:
+            return 1e9
+        d = conn.execute("SELECT (julianday('now','localtime') - julianday(?)) * 24 h", (r["t"],)).fetchone()
+        return float(d["h"] or 0.0)
+    finally:
+        conn.close()
+
+
+def upsert_symbol(code: str, name: str, py: str, py_full: str, kind: str, market: str) -> None:
+    init_tables()
+    conn = get_connection()
+    try:
+        conn.execute(
+            """INSERT INTO grid_symbol(code, name, py, py_full, kind, market, updated_at)
+               VALUES(?,?,?,?,?,?,datetime('now','localtime'))
+               ON CONFLICT(code) DO UPDATE SET name=excluded.name, py=excluded.py,
+                 py_full=excluded.py_full, kind=excluded.kind, market=excluded.market""",
+            (code, name, py, py_full, kind, market),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def search_local(q: str, limit: int = 12) -> list[dict]:
+    """本地索引模糊搜: 代码 / 中文名 / 拼音首字母 / 全拼; 精确与前缀优先。"""
+    init_tables()
+    kw = q.strip().lower()
+    if not kw:
+        return []
+    like = f"%{kw}%"
+    prefix = f"{kw}%"
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            """SELECT code, name, kind FROM grid_symbol
+               WHERE code LIKE ? OR lower(name) LIKE ? OR py LIKE ? OR py_full LIKE ?
+               ORDER BY CASE
+                 WHEN code = ? THEN 0
+                 WHEN py = ? THEN 1
+                 WHEN py_full = ? THEN 2
+                 WHEN code LIKE ? THEN 3
+                 WHEN py LIKE ? THEN 4
+                 WHEN lower(name) LIKE ? THEN 5
+                 ELSE 6 END, code
+               LIMIT ?""",
+            (prefix, like, like, like, kw, kw, kw, prefix, prefix, prefix, limit),
+        ).fetchall()
+        return [{"code": r["code"], "name": r["name"], "kind": r["kind"]} for r in rows]
     finally:
         conn.close()
