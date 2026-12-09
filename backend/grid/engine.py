@@ -103,6 +103,17 @@ def sell_cash(px: float, qty: int, fees: Fees) -> float:
 
 # ---------------------------------------------------------------- 定价
 
+def atr_pct(bars: list[Bar]) -> float:
+    """定价窗内平均真实波幅占收盘比例(衡量"一天平均抖多少", 用作格距标尺)。"""
+    vals = []
+    for i, b in enumerate(bars):
+        prev = bars[i - 1].close if i else b.close
+        tr = max(b.high - b.low, abs(b.high - prev), abs(b.low - prev))
+        if b.close > 0:
+            vals.append(tr / b.close)
+    return sum(vals) / len(vals) if vals else 0.0
+
+
 def price_grid(bars: list[Bar], n_grid: int, width_coef: float, tick: float) -> dict:
     """分位定价: L/H 量宽度, 末收盘 A 定中心, 等距画 N+1 条线。"""
     lows = sorted(b.low for b in bars)
@@ -114,6 +125,7 @@ def price_grid(bars: list[Bar], n_grid: int, width_coef: float, tick: float) -> 
     nd = _decimals(tick)
     d = floor_tick(amp * width_coef / n_grid, tick) if amp > 0 else 0.0
     lines = [round(anchor + (k - n_grid // 2) * d, nd) for k in range(n_grid + 1)]
+    atr = atr_pct(bars)
     return {
         "n_grid": n_grid,
         "width_coef": width_coef,
@@ -123,6 +135,8 @@ def price_grid(bars: list[Bar], n_grid: int, width_coef: float, tick: float) -> 
         "anchor": round(anchor, nd),
         "d": d,
         "d_raw": round(amp * width_coef / n_grid, 6),
+        "atr_pct": round(atr, 6),
+        "d_atr": round(d / (atr * anchor), 3) if atr > 0 and anchor > 0 else None,
         "lines": lines,
         "first": bars[0].date,
         "last": bars[-1].date,
@@ -342,12 +356,13 @@ def attach_pnl(trades: list[dict]) -> list[list[float]]:
 def replay(bars: list[Bar], grid: dict, qty: int, capital: float, fees: Fees,
            trading_days: list[str] | None = None, entry_gate: bool = True,
            gap_thr: float = config.GAP_STOCK, stop_mode: str = "none",
-           stop_pct: float = 0.0) -> dict:
+           stop_pct: float = 0.0, keep_lots: int = 0) -> dict:
     """逐日回放: 首个可成交开盘建底仓 → 每天只看上次成交档相邻两档 → 最多成交一 档。
 
     bars 为回放区间内的可成交日(升序); trading_days 为同区间交易日历(用于可交易 日占比)。
     stop_mode: none=不止损(原设计, 越界不强平) / line=收盘跌破最下档线×(1−stop_pct)
     / capital=浮亏达本金 stop_pct 即清仓; 触发后清仓离场并在当日收盘结束回放。
+    keep_lots: 最少保留的档数(>0 时卖到该档位就不再卖, 避免趋势行情里被清光而完全踏空)。
     """
     n = grid["n_grid"]
     lines = grid["lines"]
@@ -436,7 +451,11 @@ def replay(bars: list[Bar], grid: dict, qty: int, capital: float, fees: Fees,
                 })
         elif sell_hit and sell_line is not None:
             px = max(sell_line, b.open)
-            if shares < qty:
+            keep_shares = keep_lots * qty
+            if shares - qty < keep_shares:
+                # 保留底仓: 卖到下限就不再卖(不追高也不清仓)
+                pass
+            elif shares < qty:
                 failures.append(f"{b.date} 库存不足(需 {qty}, 持 {shares})")
                 stopped = failures[-1]
             else:
@@ -564,13 +583,14 @@ def _quarters(bars: list[Bar]) -> tuple[list[Bar], list[Bar], list[Bar]]:
 def _segment_eval(bars: list[Bar], grid: dict, capital: float, fees: Fees,
                   trading_days: list[str] | None = None,
                   gap_thr: float = config.GAP_STOCK,
-                  stop_mode: str = "none", stop_pct: float = 0.0) -> dict:
+                  stop_mode: str = "none", stop_pct: float = 0.0,
+                  keep_lots: int = 0) -> dict:
     """单段演练: 段内用冻结的线与仓位独立起账(止损口径与最终回放一致)。"""
     sized = size_position(grid, capital, fees)
     if not sized.get("ok"):
         return {"ok": False, "reason": sized.get("reason", "仓位不成立"), "sizing": sized}
     res = replay(bars, grid, sized["qty"], capital, fees, trading_days=trading_days,
-                 gap_thr=gap_thr, stop_mode=stop_mode, stop_pct=stop_pct)
+                 gap_thr=gap_thr, stop_mode=stop_mode, stop_pct=stop_pct, keep_lots=keep_lots)
     fails: list[str] = [] if res.get("ok") else [str(res.get("reason") or "未能回放")]
     if not fails:
         fails = [str(x) for x in segment_verdict(res["metrics"])["fails"]]
@@ -583,7 +603,8 @@ def _segment_eval(bars: list[Bar], grid: dict, capital: float, fees: Fees,
 
 def robust_screen(bars: list[Bar], capital: float, fees: Fees, tick: float,
                   gap_thr: float = config.GAP_STOCK,
-                  stop_mode: str = "none", stop_pct: float = 0.0) -> dict:
+                  stop_mode: str = "none", stop_pct: float = 0.0,
+                  keep_lots: int = 0) -> dict:
     """稳健筛选: 前 25% 估线 → 次 25% 选模板 → 后 50% 三段独立验证。
 
     - 六种组合 (4/6/8 格 × 0.8/1.1) 全部在"选模板段"内模拟;
@@ -602,7 +623,7 @@ def robust_screen(bars: list[Bar], capital: float, fees: Fees, tick: float,
             trend_fail = trend_fail or f"估线段趋势排除({trend['reason']})"
             continue
         cell = _segment_eval(pick, grid, capital, fees, gap_thr=gap_thr,
-                             stop_mode=stop_mode, stop_pct=stop_pct)
+                             stop_mode=stop_mode, stop_pct=stop_pct, keep_lots=keep_lots)
         candidates.append({
             "n_grid": n_grid, "width_coef": coef, "ok": cell["ok"], "reason": cell["reason"],
             "trend": trend, "d": grid["d"], "qty": cell["sizing"].get("qty", 0),
@@ -638,7 +659,7 @@ def robust_screen(bars: list[Bar], capital: float, fees: Fees, tick: float,
                          "lines": grid["lines"], "d": grid["d"], "qty": 0})
             continue
         cell = _segment_eval(seg_bars, grid, capital, fees, gap_thr=gap_thr,
-                             stop_mode=stop_mode, stop_pct=stop_pct)
+                             stop_mode=stop_mode, stop_pct=stop_pct, keep_lots=keep_lots)
         segs.append({
             "index": k + 1, "ok": cell["ok"], "reason": cell["reason"],
             "first": seg_bars[0].date, "last": seg_bars[-1].date,
@@ -671,6 +692,7 @@ def build_plan(
     replay_start: str,
     stop_mode: str = config.STOP_MODE_DEFAULT,
     stop_pct: float | None = None,
+    keep_lots: int = 0,
 ) -> dict:
     """完整计划: 定价 → 稳健筛选 → 参考线兜底 → 回放。全部为确定性计算。"""
     if stop_mode not in config.STOP_MODES:
@@ -732,7 +754,7 @@ def build_plan(
     else:
         robust = robust_screen(sel, capital, fees, tick,
                                gap_thr=config.GAP_ETF if kind == "etf" else config.GAP_STOCK,
-                               stop_mode=stop_mode, stop_pct=stop_pct)
+                               stop_mode=stop_mode, stop_pct=stop_pct, keep_lots=keep_lots)
     out["robust"] = robust
 
     # 选定最终线: 稳健通过用稳健模板; 否则按固定顺序取首个满足资金/成本/风险约束的参考方案
@@ -797,8 +819,8 @@ def build_plan(
         return out
     res = replay(replay_bars, final_grid, single["qty"], capital, fees, trading_days=days,
                  gap_thr=config.GAP_ETF if kind == "etf" else config.GAP_STOCK,
-                 stop_mode=stop_mode, stop_pct=stop_pct)
-    out["stop"] = {"mode": stop_mode, "pct": stop_pct}
+                 stop_mode=stop_mode, stop_pct=stop_pct, keep_lots=keep_lots)
+    out["stop"] = {"mode": stop_mode, "pct": stop_pct, "keep_lots": keep_lots}
     out["replay"] = res
     if res.get("ok"):
         out["can_replay"] = True

@@ -31,6 +31,7 @@ class PlanIn(BaseModel):
     stamp_tax_bp: float | None = None
     stop_mode: str = config.STOP_MODE_DEFAULT  # none / line / capital
     stop_pct: float | None = None
+    keep_lots: int = 0  # 卖到剩余档数下限(0=可卖完, 1=保留一格底仓)
 
 
 class SavedIn(BaseModel):
@@ -47,6 +48,7 @@ class SavedIn(BaseModel):
     stamp_tax_bp: float = config.STAMP_TAX_STOCK_BP
     stop_mode: str = config.STOP_MODE_DEFAULT
     stop_pct: float | None = None
+    keep_lots: int = 0
 
 
 def _bars(rows: list[dict]) -> list[engine.Bar]:
@@ -138,6 +140,7 @@ def plan(req: PlanIn) -> dict:
         _bars(rows), days, req.capital, fees, kind, tick,
         req.sel_start, req.sel_end, req.replay_start,
         stop_mode=req.stop_mode, stop_pct=req.stop_pct,
+        keep_lots=max(0, min(req.keep_lots, 4)),
     )
     return {
         "meta": meta,

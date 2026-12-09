@@ -69,6 +69,7 @@ def init_tables() -> None:
                 stamp_tax_bp  REAL,
                 stop_mode     TEXT,
                 stop_pct      REAL,
+                keep_lots     INTEGER,
                 created_at    TEXT DEFAULT (datetime('now','localtime')),
                 updated_at    TEXT DEFAULT (datetime('now','localtime'))
             );
@@ -90,6 +91,9 @@ def init_tables() -> None:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(grid_meta)")}
         if "schema_ver" not in cols:
             conn.execute("ALTER TABLE grid_meta ADD COLUMN schema_ver INTEGER")
+        saved_cols = {r[1] for r in conn.execute("PRAGMA table_info(grid_saved)")}
+        if "keep_lots" not in saved_cols:
+            conn.execute("ALTER TABLE grid_saved ADD COLUMN keep_lots INTEGER DEFAULT 0")
         conn.commit()
     finally:
         conn.close()
@@ -169,7 +173,7 @@ def get_meta(code: str) -> dict | None:
 
 _SAVED_FIELDS = ("title", "code", "name", "sel_start", "sel_end", "replay_start", "capital",
                  "commission_bp", "min_commission", "slippage_bp", "stamp_tax_bp",
-                 "stop_mode", "stop_pct")
+                 "stop_mode", "stop_pct", "keep_lots")
 
 
 def list_saved() -> list[dict]:

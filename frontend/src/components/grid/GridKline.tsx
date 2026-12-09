@@ -4,8 +4,9 @@ import * as echarts from 'echarts'
 import type { GridBar, GridTrade } from '../../api/types'
 
 /** 日K网格工作台图表: 不复权蜡烛图 + 冻结档价 + 定价区间底纹 + 回放买卖点。
- *  区域选择: 在图上按住鼠标左键横向拖动 → 取首尾 K 线日期作为定价区间(滚轮缩放/底部滑块平移)。 */
-export default function GridKline({ bars, lines, priceDecimals = 2, selection, trades = [], nextBuy, nextSell, stopLine, onSelect, height = 420 }: {
+ *  selectMode=true 时: 按住鼠标左键横向拖动框选定价区间(不做平移);
+ *  selectMode=false 时(默认): 拖动平移时间轴, 与普通看盘习惯一致。 */
+export default function GridKline({ bars, lines, priceDecimals = 2, selection, trades = [], nextBuy, nextSell, stopLine, selectMode = false, onSelect, height = 420 }: {
   bars: GridBar[]
   lines?: number[]
   priceDecimals?: number
@@ -14,15 +15,30 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
   nextBuy?: number | null
   nextSell?: number | null
   stopLine?: number | null
+  selectMode?: boolean
   onSelect?: (start: string, end: string) => void
   height?: number
 }) {
   const chartRef = useRef<any>(null)
   const [ready, setReady] = useState(0)
+  const zoomRef = useRef<{ start: number; end: number } | null>(null)  // 记住用户当前的缩放窗口
   const dates = useMemo(() => bars.map(b => b.date), [bars])
 
-  // 拖拽框选(直接挂在 zrender 上): 拖动实时画预览矩形, 松手取首尾日期
+  // 记录缩放窗口(平移/滚轮/滑块都会触发 datazoom)
   useEffect(() => {
+    const e = chartRef.current?.getEchartsInstance?.()
+    if (!e) return
+    const handler = () => {
+      const dz = (e.getOption() as any)?.dataZoom?.[0]
+      if (dz && typeof dz.start === 'number') zoomRef.current = { start: dz.start, end: dz.end }
+    }
+    e.on('datazoom', handler)
+    return () => e.off('datazoom', handler)
+  }, [ready])
+
+  // 拖拽框选(仅框选模式): 拖动画预览矩形, 松手取首尾日期; 非框选模式下不挂监听, 拖动照常平移
+  useEffect(() => {
+    if (!selectMode) return
     const e = chartRef.current?.getEchartsInstance?.()
     if (!e || dates.length === 0) return
     const zr = e.getZr()
@@ -105,9 +121,10 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
       zr.off('globalout', onOut)
       clearRect()
     }
-  }, [ready, dates, onSelect])
+  }, [ready, dates, onSelect, selectMode])
 
   const option = useMemo(() => {
+    const moveOnDrag = true  // 默认拖动=平移; 框选模式下由下方副作用合并关闭
     const candles = bars.map(b => [b.open, b.close, b.low, b.high])
     const byDate = new Map(bars.map(b => [b.date, b]))
 
@@ -220,9 +237,9 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
         axisLabel: { color: '#9ca3af', fontSize: 10 },
       },
       dataZoom: [
-        // 拖动改为框选定价区间, 因此关掉 inside 的拖拽平移(滚轮缩放/底部滑块平移仍可用)
+        // 框选模式下关掉 inside 拖动平移(避免和选区间抢手势); 默认模式下拖动=平移
         { type: 'inside', start: dates.length > 420 ? 100 - (420 / dates.length) * 100 : 0, end: 100,
-          moveOnMouseMove: false, zoomOnMouseWheel: true, moveOnMouseWheel: false },
+          moveOnMouseMove: moveOnDrag, zoomOnMouseWheel: true, moveOnMouseWheel: false },
         { type: 'slider', height: 16, bottom: 8, borderColor: '#374151', textStyle: { color: '#9ca3af', fontSize: 10 } },
       ],
       series: [
@@ -245,11 +262,29 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
     }
   }, [bars, dates, lines, selection?.start, selection?.end, trades, nextBuy, nextSell, stopLine, priceDecimals])
 
+  // 框选模式切换只增量修改 dataZoom 行为, 不重建 option(不重置缩放)
+  useEffect(() => {
+    const e = chartRef.current?.getEchartsInstance?.()
+    if (!e) return
+    e.setOption({ dataZoom: [{ moveOnMouseMove: !selectMode }] })
+  }, [ready, selectMode])
+
+  // 新 option 应用后(重算/换标的)把用户当前视窗还原, 避免“每算一次就跳回尾部”
+  useEffect(() => {
+    const e = chartRef.current?.getEchartsInstance?.()
+    const z = zoomRef.current
+    if (!e || !z) return
+    const t = window.setTimeout(() => {
+      e.dispatchAction({ type: 'dataZoom', start: z.start, end: z.end })
+    }, 10)
+    return () => window.clearTimeout(t)
+  }, [option])
+
   return (
     <ReactECharts
       ref={chartRef}
       option={option}
-      style={{ height, cursor: 'crosshair' }}
+      style={{ height, cursor: selectMode ? 'crosshair' : 'default' }}
       notMerge
       lazyUpdate
       onChartReady={() => setReady(r => r + 1)}

@@ -50,6 +50,8 @@ export interface GridDef {
   anchor: number
   d: number
   d_raw: number
+  atr_pct?: number
+  d_atr?: number | null
   lines: number[]
   first: string
   last: string
@@ -202,7 +204,7 @@ export interface GridPlan {
   next_buy?: number | null
   next_sell?: number | null
   guidance?: GridGuidance
-  stop?: { mode: string; pct: number }
+  stop?: { mode: string; pct: number; keep_lots?: number }
 }
 
 export interface GridSearchItem {
@@ -229,6 +231,7 @@ export interface GridSaved {
   stamp_tax_bp: number
   stop_mode: string
   stop_pct: number | null
+  keep_lots?: number
   updated_at?: string
 }
 
@@ -256,4 +259,5 @@ export interface GridPlanRequest {
   stamp_tax_bp: number
   stop_mode?: string
   stop_pct?: number
+  keep_lots?: number
 }

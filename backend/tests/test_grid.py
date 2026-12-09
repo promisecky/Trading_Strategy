@@ -76,7 +76,7 @@ def test_acceptance_lines_and_lot_size():
     assert any(g["date"] == "2025-04-07" for g in plan["breaks"]["real_gaps"])
     assert plan["breaks"]["blocks"] == []
     # 默认止损(跌破下沿线 5%)在该段未被触发, 验收口径不受影响
-    assert plan["stop"] == {"mode": "line", "pct": 0.05}
+    assert plan["stop"] == {"mode": "line", "pct": 0.05, "keep_lots": 0}
     assert plan["replay"]["ok"] is True and plan["replay"]["stop_triggered"] is False
 
 
@@ -152,6 +152,21 @@ def test_ambiguous_double_cross_skips_day():
     assert res["ok"] is True
     assert res["ambiguous"] == 1
     assert len(res["trades"]) == 1  # 只有建仓
+
+
+def test_keep_lots_stops_selling_at_floor():
+    """保留底仓: 卖到剩余 keep_lots 格就不再卖(趋势里不完全踏空)。"""
+    bars = [
+        Bar(date="2025-01-02", open=12.0, high=12.2, low=11.9, close=12.0, prev_close=12.0),
+        Bar(date="2025-01-03", open=12.0, high=13.2, low=12.0, close=13.0, prev_close=12.0),  # 穿 13 → 卖
+        Bar(date="2025-01-06", open=13.0, high=14.2, low=13.0, close=14.0, prev_close=13.0),  # 穿 14 → 再卖
+    ]
+    fees = Fees.for_kind("stock")
+    free = replay(bars, _manual_grid(), 100, 100_000.0, fees, keep_lots=0)
+    keep = replay(bars, _manual_grid(), 100, 100_000.0, fees, keep_lots=1)
+    assert sum(1 for t in free["trades"] if t["action"] == "SELL") == 2
+    assert sum(1 for t in keep["trades"] if t["action"] == "SELL") == 1  # 底仓 2 格卖出 1 格后触底
+    assert keep["position"]["shares"] == 100
 
 
 def test_stop_line_liquidates_after_full_position():

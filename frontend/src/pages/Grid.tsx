@@ -19,12 +19,13 @@ interface Form {
   stampBp: number
   stopMode: 'none' | 'line' | 'capital'
   stopPct: number
+  keepLots: number
 }
 
 const EMPTY: Form = {
   code: '', selStart: '', selEnd: '', replayStart: '', capital: DEFAULT_CAPITAL,
   commissionBp: 2.5, minCommission: 5, slippageBp: 3, stampBp: 5,
-  stopMode: 'line', stopPct: 0.05,
+  stopMode: 'line', stopPct: 0.05, keepLots: 0,
 }
 
 const STOP_LABEL: Record<string, string> = {
@@ -74,7 +75,7 @@ function shiftDate(d: string, days: number): string {
 function keyOf(f: Form): string {
   return JSON.stringify([
     f.code, f.selStart, f.selEnd, f.replayStart, f.capital,
-    f.commissionBp, f.minCommission, f.slippageBp, f.stampBp, f.stopMode, f.stopPct,
+    f.commissionBp, f.minCommission, f.slippageBp, f.stampBp, f.stopMode, f.stopPct, f.keepLots,
   ])
 }
 
@@ -86,6 +87,9 @@ export default function Grid() {
   const [planning, setPlanning] = useState(false)
   const [resp, setResp] = useState<GridPlanResponse | null>(null)
   const [computedKey, setComputedKey] = useState<string | null>(null)
+  const [computedCfg, setComputedCfg] = useState<Form | null>(null)
+  const [selectMode, setSelectMode] = useState(false)
+  const [rangeStack, setRangeStack] = useState<{ selStart: string; selEnd: string; replayStart: string }[]>([])
   const [planError, setPlanError] = useState('')
   const [saved, setSaved] = useState<GridSaved[]>([])
   const [saveTitle, setSaveTitle] = useState('')
@@ -157,10 +161,11 @@ export default function Grid() {
         code: cfg.code, sel_start: cfg.selStart, sel_end: cfg.selEnd, replay_start: cfg.replayStart,
         capital: cfg.capital, commission_bp: cfg.commissionBp, min_commission: cfg.minCommission,
         slippage_bp: cfg.slippageBp, stamp_tax_bp: cfg.stampBp,
-        stop_mode: cfg.stopMode, stop_pct: cfg.stopPct,
+        stop_mode: cfg.stopMode, stop_pct: cfg.stopPct, keep_lots: cfg.keepLots,
       })
       setResp(r)
       setComputedKey(keyOf(cfg))
+      setComputedCfg(cfg)
     } catch (e: any) {
       setPlanError(e?.message ?? '计算失败')
       setResp(null)
@@ -241,6 +246,7 @@ export default function Grid() {
       minCommission: item.min_commission ?? 5, slippageBp: item.slippage_bp ?? 3,
       stampBp: item.stamp_tax_bp ?? 5,
       stopMode: (item.stop_mode as Form['stopMode']) ?? 'line', stopPct: item.stop_pct ?? 0.05,
+      keepLots: item.keep_lots ?? 0,
     }
     setForm(cfg)
     await loadCode(cfg.code)
@@ -257,7 +263,7 @@ export default function Grid() {
         sel_start: form.selStart, sel_end: form.selEnd, replay_start: form.replayStart,
         capital: form.capital, commission_bp: form.commissionBp, min_commission: form.minCommission,
         slippage_bp: form.slippageBp, stamp_tax_bp: form.stampBp,
-        stop_mode: form.stopMode, stop_pct: form.stopPct,
+        stop_mode: form.stopMode, stop_pct: form.stopPct, keep_lots: form.keepLots,
       })
       setSaveTitle('')
       setNotice(`已保存: ${r.item.title}`)
@@ -287,11 +293,42 @@ export default function Grid() {
   }, [meta, mismatch, form])
 
   const onSelectRange = useCallback((s: string, e: string) => {
+    // 先快照当前区间(可撤销), 再应用框选
+    setRangeStack(prev => [...prev.slice(-9), { selStart: form.selStart, selEnd: form.selEnd, replayStart: form.replayStart }])
     // 回放日直接顺延到区间止之后的第一个交易日(没有后续行情才退回自然日+1)
     const nextBar = bars.find(b => b.date > e)?.date
     patch({ selStart: s, selEnd: e, replayStart: nextBar ?? shiftDate(e, 1) })
-    setNotice(`已框选 ${s} ~ ${e}（${meta?.name ?? ''}）—— 确认后可点「计算并回放」`)
-  }, [patch, bars, meta])
+    setSelectMode(false)  // 一次性框选: 选完即退出, 恢复拖拽平移
+    setNotice(`已框选 ${s} ~ ${e}（${meta?.name ?? ''}）—— 确认后点「计算并回放」, 选错了可点「撤销」`)
+  }, [patch, bars, meta, form.selStart, form.selEnd, form.replayStart])
+
+  const undoRange = useCallback(() => {
+    setRangeStack(prev => {
+      if (prev.length === 0) return prev
+      const last = prev[prev.length - 1]
+      patch(last)
+      setNotice(`已撤销框选, 区间恢复为 ${last.selStart} ~ ${last.selEnd}`)
+      return prev.slice(0, -1)
+    })
+  }, [patch])
+
+  const restoreComputed = useCallback(() => {
+    if (!computedCfg) return
+    setRangeStack(prev => [...prev.slice(-9), { selStart: form.selStart, selEnd: form.selEnd, replayStart: form.replayStart }])
+    patch({ selStart: computedCfg.selStart, selEnd: computedCfg.selEnd, replayStart: computedCfg.replayStart })
+    setNotice(`已恢复到上次计算的区间 ${computedCfg.selStart} ~ ${computedCfg.selEnd}`)
+  }, [computedCfg, form.selStart, form.selEnd, form.replayStart, patch])
+
+  // Esc: 先退出框选模式; 否则撤销上一次框选
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (selectMode) { setSelectMode(false); return }
+      if (rangeStack.length > 0) undoRange()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectMode, rangeStack.length, undoRange])
 
   const lineRows = plan?.line_rows ?? []
   const metrics = plan?.replay?.metrics
@@ -432,11 +469,33 @@ export default function Grid() {
       {/* 图表 */}
       {meta && (
         <div className="bg-gray-900 border border-gray-800 rounded-lg p-3">
-          <div className="flex items-center gap-3 mb-2 flex-wrap">
-            <span className="text-xs text-gray-400">
-              <span className="text-cyan-400 font-medium">在图上按住左键横向拖动</span> 即可框选定价区间（滚轮缩放 · 底部滑块平移）
-            </span>
+          <div className="flex items-center gap-2 mb-2 flex-wrap">
+            <button
+              onClick={() => setSelectMode(m => !m)}
+              className={`px-3 py-1 rounded text-xs border transition-colors ${
+                selectMode
+                  ? 'bg-cyan-600 border-cyan-500 text-white'
+                  : 'border-gray-700 text-gray-300 hover:text-white hover:border-gray-500'
+              }`}
+            >
+              {selectMode ? '✓ 框选模式: 在图上横向拖动 (点此退出)' : '框选定价区间'}
+            </button>
+            {rangeStack.length > 0 && (
+              <button onClick={undoRange} className="px-2.5 py-1 rounded text-xs border border-amber-500/40 text-amber-300 hover:bg-amber-500/10">
+                撤销框选
+              </button>
+            )}
+            {dirty && computedCfg && (
+              <button onClick={restoreComputed} className="px-2.5 py-1 rounded text-xs border border-gray-700 text-gray-300 hover:text-white">
+                恢复上次计算区间
+              </button>
+            )}
             <span className="text-xs text-gray-500">
+              {selectMode
+                ? '按住左键从区间起拖到区间止, 松开即写入日期; Esc 取消'
+                : '按住拖动=平移时间轴 · 滚轮=缩放; 要选区间请先点「框选定价区间」'}
+            </span>
+            <span className="text-xs text-gray-600 w-full">
               黄实线=锚线(区间末收盘), 绿虚线=初始买线, 红虚线=初始卖线, 橙点线=止损线; 蓝圈=买入, 红圈=卖出(标注该笔盈亏, 盈绿亏红), 橙菱形=止损
             </span>
           </div>
@@ -451,6 +510,7 @@ export default function Grid() {
             stopLine={showPlan && plan!.stop?.mode === 'line'
               ? plan!.grid!.lines[0] * (1 - (plan!.stop?.pct ?? 0))
               : null}
+            selectMode={selectMode}
             onSelect={onSelectRange}
           />
         </div>
@@ -507,6 +567,18 @@ export default function Grid() {
             </div>
           )}
           <div>
+            <label className="block text-xs text-gray-500 mb-1">卖出保留</label>
+            <select
+              value={form.keepLots}
+              onChange={e => patch({ keepLots: Number(e.target.value) })}
+              className="bg-gray-950 border border-gray-700 rounded px-2 py-1.5 text-sm text-white w-40"
+              title="保留 1 格底仓: 趋势上行时不被清光; 实测多数窗口无差异, 回撤尾部会略大"
+            >
+              <option value={0}>卖光(清仓等回补)</option>
+              <option value={1}>保留 1 格底仓</option>
+            </select>
+          </div>
+          <div>
             <label className="block text-xs text-gray-500 mb-1">佣金(万)</label>
             <input type="number" step="0.5" value={form.commissionBp} onChange={e => patch({ commissionBp: Number(e.target.value) })}
               className="bg-gray-950 border border-gray-700 rounded px-2 py-1.5 text-sm text-white w-20" />
@@ -558,9 +630,23 @@ export default function Grid() {
             <span className="text-gray-500">本次结果对应</span>
             <span className="text-white font-medium">{resp.meta.name}({resp.meta.code})</span>
             <span className="text-gray-500">定价 {plan.selection.start} ~ {plan.selection.end}</span>
-            <span className="text-gray-500">回放 {form.replayStart}</span>
-            <span className="text-gray-500">止损 {STOP_LABEL[plan.stop?.mode ?? 'none']}{plan.stop?.mode !== 'none' ? ` ${((plan.stop?.pct ?? 0) * 100).toFixed(0)}%` : ''}</span>
-            {dirty && <Badge tone="amber">参数已修改, 请重新计算</Badge>}
+            <span className="text-gray-500">回放 {computedCfg?.replayStart ?? form.replayStart}</span>
+            <span className="text-gray-500">止损 {STOP_LABEL[plan.stop?.mode ?? 'none']}{plan.stop?.mode !== 'none' ? ` ${((plan.stop?.pct ?? 0) * 100).toFixed(0)}%` : ''}{plan.stop?.keep_lots ? ' · 保留1格底仓' : ''}</span>
+            {dirty && (
+              <span className="flex items-center gap-2">
+                <Badge tone="amber">参数已修改, 请重新计算</Badge>
+                {rangeStack.length > 0 && (
+                  <button onClick={undoRange} className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300 hover:bg-amber-500/10">
+                    撤销框选
+                  </button>
+                )}
+                {computedCfg && (
+                  <button onClick={restoreComputed} className="px-2 py-0.5 rounded border border-gray-700 text-gray-300 hover:text-white">
+                    恢复上次计算区间
+                  </button>
+                )}
+              </span>
+            )}
           </div>
 
           {!showPlan ? (
@@ -606,6 +692,13 @@ export default function Grid() {
                 <Stat label="参考波幅 H−L" value={String(plan.grid!.amplitude)} />
                 <Stat label="锚价 A(区间末收盘)" value={String(plan.grid!.anchor)} tone="amber" />
                 <Stat label="格距 d" value={String(plan.grid!.d)} sub={`${plan.grid!.n_grid} 格 × 系数 ${plan.grid!.width_coef}`} />
+                <Stat label="格距 ÷ 平均日波幅"
+                  value={plan.grid!.d_atr != null ? plan.grid!.d_atr.toFixed(2) : '-'}
+                  sub={plan.grid!.d_atr == null ? '样本不足'
+                    : plan.grid!.d_atr < 0.8 ? '偏密: 来回多为噪声, 利润被手续费吃'
+                    : plan.grid!.d_atr > 2.5 ? '偏疏: 一年穿不了几次线'
+                    : '合理: 实测平台区(1~1.5 最优)'}
+                  tone={plan.grid!.d_atr == null ? 'gray' : plan.grid!.d_atr < 0.8 || plan.grid!.d_atr > 2.5 ? 'amber' : 'green'} />
                 <Stat label="每格数量" value={`${sizing?.qty ?? 0} ${meta?.kind === 'etf' ? '份' : '股'}`} tone="green" />
                 <div className="bg-gray-900 border border-gray-800 rounded-lg p-3">
                   <div className="text-xs text-gray-500 mb-1">方案等级</div>
@@ -765,7 +858,7 @@ export default function Grid() {
               {/* 回放 */}
               <div className="bg-gray-900 border border-gray-800 rounded-lg p-4 space-y-3">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm text-white font-medium">回放(自 {form.replayStart} 起, 档价冻结)</span>
+                  <span className="text-sm text-white font-medium">回放(自 {computedCfg?.replayStart ?? form.replayStart} 起, 档价冻结)</span>
                   {plan.replay?.ok
                     ? (plan.replay_verdict?.ok ? <Badge tone="green">段内判据全部满足</Badge> : <Badge tone="amber">段内判据未全满足</Badge>)
                     : <Badge tone="red">不能回放</Badge>}
