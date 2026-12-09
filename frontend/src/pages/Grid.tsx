@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  fetchGridInstrument, fetchGridKline, postGridPlan, fetchGridSaved, saveGridConfig, deleteGridConfig,
+  fetchGridInstrument, fetchGridKline, postGridPlan, fetchGridSaved, saveGridConfig, deleteGridConfig, fetchGridSearch,
 } from '../api/client'
-import type { GridKlineResponse, GridPlan, GridPlanResponse, GridSaved } from '../api/types'
+import type { GridKlineResponse, GridPlan, GridPlanResponse, GridSaved, GridSearchItem } from '../api/types'
 import GridKline from '../components/grid/GridKline'
 
 const DEFAULT_CAPITAL = 100_000
@@ -91,6 +91,12 @@ export default function Grid() {
   const [saved, setSaved] = useState<GridSaved[]>([])
   const [saveTitle, setSaveTitle] = useState('')
   const [notice, setNotice] = useState('')
+  // 模糊搜索: 代码 / 中文名 / 拼音首字母
+  const [openList, setOpenList] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [suggests, setSuggests] = useState<GridSearchItem[]>([])
+  const [suggestFor, setSuggestFor] = useState('')  // 候选对应的关键词, 防旧结果闪存
+  const [activeIdx, setActiveIdx] = useState(0)
 
   const patch = useCallback((p: Partial<Form>) => setForm(f => ({ ...f, ...p })), [])
   const meta = kline?.meta
@@ -100,6 +106,8 @@ export default function Grid() {
   const fmtPrice = (x?: number | null) => (x == null ? '-' : x.toFixed(priceDec))
   const dirty = !!resp && computedKey !== keyOf(form)
   const mismatch = !!meta && !!form.code && meta.code !== form.code
+  const typed = form.code.trim()
+  const visibleSuggests = suggestFor === typed ? suggests : []  // 关键词一改就不再展示旧候选
 
   const refreshSaved = useCallback(async () => {
     try {
@@ -165,6 +173,57 @@ export default function Grid() {
     void loadCode('603009')
     void refreshSaved()
   }, [loadCode, refreshSaved])
+
+  // 输入变化 → 防抖模糊搜索(拼音首字母/中文名/代码)
+  useEffect(() => {
+    const q = form.code.trim()
+    if (!openList || q.length === 0) {
+      setSuggests([])
+      return
+    }
+    const timer = setTimeout(async () => {
+      setSearching(true)
+      try {
+        const r = await fetchGridSearch(q, 10)
+        setSuggests(r.items)
+        setSuggestFor(q)
+        setActiveIdx(0)
+      } catch {
+        setSuggests([])
+      } finally {
+        setSearching(false)
+      }
+    }, 220)
+    return () => clearTimeout(timer)
+  }, [form.code, openList])
+
+  const pickSymbol = async (it: GridSearchItem) => {
+    setOpenList(false)
+    setSuggests([])
+    if (!it.supported) {
+      setError(`${it.name}(${it.code}) ${it.reason || '不在支持范围'}`)
+      return
+    }
+    patch({ code: it.code })
+    await loadCode(it.code)
+  }
+
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault(); setOpenList(true)
+      setActiveIdx(i => Math.min(i + 1, Math.max(visibleSuggests.length - 1, 0)))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActiveIdx(i => Math.max(i - 1, 0))
+    } else if (e.key === 'Escape') {
+      setOpenList(false)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      const hitItem = openList ? visibleSuggests[activeIdx] : undefined
+      if (hitItem) void pickSymbol(hitItem)
+      else void loadCode(form.code)
+    }
+  }
 
   const applySaved = async (item: GridSaved) => {
     const cfg: Form = {
@@ -242,15 +301,47 @@ export default function Grid() {
       {/* 代码与行情 */}
       <div className="bg-gray-900 border border-gray-800 rounded-lg p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="block text-xs text-gray-500 mb-1">沪深 A 股 / 场内 ETF 代码</label>
+          <div className="relative">
+            <label className="block text-xs text-gray-500 mb-1">搜索标的(代码 / 名称 / 拼音首字母)</label>
             <input
               value={form.code}
-              onChange={e => patch({ code: e.target.value.trim() })}
-              onKeyDown={e => { if (e.key === 'Enter') void loadCode(form.code) }}
-              className="bg-gray-950 border border-gray-700 rounded px-3 py-1.5 text-sm text-white w-32"
-              placeholder="603009"
+              onChange={e => { patch({ code: e.target.value.trim() }); setOpenList(true) }}
+              onFocus={() => setOpenList(true)}
+              onBlur={() => window.setTimeout(() => setOpenList(false), 160)}
+              onKeyDown={onSearchKey}
+              className="bg-gray-950 border border-gray-700 rounded px-3 py-1.5 text-sm text-white w-56"
+              placeholder="如 603009 / 北特 / btkj"
             />
+            {openList && (visibleSuggests.length > 0 || searching) && (
+              <div className="absolute z-30 mt-1 w-80 max-h-80 overflow-y-auto rounded border border-gray-700 bg-gray-900 shadow-2xl">
+                {searching && visibleSuggests.length === 0 && (
+                  <div className="px-3 py-2 text-xs text-gray-500">搜索中…</div>
+                )}
+                {visibleSuggests.map((it, i) => (
+                  <button
+                    key={it.code}
+                    onMouseDown={e => e.preventDefault()}
+                    onClick={() => void pickSymbol(it)}
+                    onMouseEnter={() => setActiveIdx(i)}
+                    className={`w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left text-xs ${
+                      i === activeIdx ? 'bg-gray-800' : 'hover:bg-gray-800/60'
+                    } ${it.supported ? '' : 'opacity-60'}`}
+                    title={it.supported ? `${it.name}(${it.code})` : it.reason}
+                  >
+                    <span className="truncate">
+                      <span className="text-white">{it.name}</span>
+                      <span className="text-gray-500 font-mono ml-2">{it.code}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-gray-500">
+                      {it.supported ? it.kind_label : '不支持'}
+                    </span>
+                  </button>
+                ))}
+                {!searching && visibleSuggests.length === 0 && (
+                  <div className="px-3 py-2 text-xs text-gray-500">无匹配 (可试 btkj / 北特 / 603009)</div>
+                )}
+              </div>
+            )}
           </div>
           <button
             onClick={() => void loadCode(form.code)}

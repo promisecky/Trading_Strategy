@@ -269,6 +269,71 @@ def _etf_events(dates: list[str], raw: dict[str, tuple], qfq: dict[str, tuple],
     return out
 
 
+# ---------------------------------------------------------------- 模糊搜索
+
+_SINA_SUGGEST = "https://suggest3.sinajs.cn/suggest/type=&key="
+_SEARCH_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_SEARCH_TTL = 300.0  # 秒; 联想结果对时效不敏感, 5 分钟内复用
+_KIND_LABEL = {"stock": "A股", "etf": "场内ETF"}
+
+
+def _parse_suggest(text: str, limit: int) -> list[dict]:
+    """新浪联想结果 → [{code,name,kind,supported,reason}]; 去重、过滤指数/场外基金。"""
+    body = text.split('="', 1)[-1].rstrip('";\n')
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in body.split(";"):
+        parts = item.split(",")
+        if len(parts) < 5:
+            continue
+        typ, code, mkt = parts[1], parts[2].strip(), parts[3].strip()
+        name = (parts[4] or parts[0]).replace(" ", "").strip()  # 新浪会插空格做高亮, 去掉
+        if typ not in ("11", "203"):  # 11=A股/指数, 203=场内基金; 其余为场外/期货/港股
+            continue
+        if not mkt.startswith(("sh", "sz")):
+            continue
+        if (mkt.startswith("sh") and code.startswith("000")) or (mkt.startswith("sz") and code.startswith("399")):
+            continue  # 指数(上证指数/深证成指等), 不是可交易品种
+        if code in seen:
+            continue
+        ok, kind, reason = classify(code)
+        seen.add(code)
+        out.append({"code": code, "name": name or code, "kind": kind or "stock",
+                    "kind_label": _KIND_LABEL.get(kind, "不支持"),
+                    "supported": ok, "reason": reason})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def search_symbols(q: str, limit: int = 12) -> list[dict]:
+    """按 代码/中文名/拼音首字母 模糊搜索沪深 A 股与场内 ETF(新浪联想)。"""
+    key = (q or "").strip()
+    if not key:
+        return []
+    hit = _SEARCH_CACHE.get(key)
+    now = time.time()
+    if hit and now - hit[0] < _SEARCH_TTL:
+        return hit[1][:limit]
+    url = _SINA_SUGGEST + urllib.parse.quote(key)
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            text = resp.read().decode("gbk", "ignore")
+    except Exception:
+        return hit[1][:limit] if hit else []
+    items = _parse_suggest(text, 40)
+    # 支持的品种优先, 其余按新浪原始相关度
+    items.sort(key=lambda x: (not x["supported"],))
+    _SEARCH_CACHE[key] = (now, items)
+    if len(_SEARCH_CACHE) > 500:  # 简单清理, 防止无限增长
+        for k in sorted(_SEARCH_CACHE, key=lambda k: _SEARCH_CACHE[k][0])[:200]:
+            _SEARCH_CACHE.pop(k, None)
+    return items[:limit]
+
+
 # ---------------------------------------------------------------- 缓存装配
 
 def _last_trade_day() -> str:

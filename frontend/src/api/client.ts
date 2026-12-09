@@ -1,4 +1,4 @@
-import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, ValueOverview, ValueBacktest, ValuePoolResponse, ValueKlineResponse, ValueIndicators, ValueScheduledTask, ValueStockTrades, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult, BottomOverview, BottomSeries, BottomBacktest, BottomScheduledTask, MaBuyOverview, MaBuyBacktest, MaBuyMatrix, MaBuyQuery, QuadOverview, QuadBacktest, QuadScheduledTask, QuadActions, GridInstrumentResponse, GridKlineResponse, GridPlanRequest, GridPlanResponse, GridSaved } from './types'
+import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, ValueOverview, ValueBacktest, ValuePoolResponse, ValueKlineResponse, ValueIndicators, ValueScheduledTask, ValueStockTrades, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult, BottomOverview, BottomSeries, BottomBacktest, BottomScheduledTask, MaBuyOverview, MaBuyBacktest, MaBuyMatrix, MaBuyQuery, QuadOverview, QuadBacktest, QuadScheduledTask, QuadActions, GridInstrumentResponse, GridKlineResponse, GridPlanRequest, GridPlanResponse, GridSaved, GridSearchItem } from './types'
 
 const BASE = `${__APP_BASE__}/api`
 
@@ -301,6 +301,11 @@ export function fetchGridKline(code: string, start?: string, end?: string): Prom
 
 export function postGridPlan(req: GridPlanRequest): Promise<GridPlanResponse> {
   return post('/grid/plan', req, 180_000)
+}
+
+export function fetchGridSearch(q: string, limit = 10): Promise<{ items: GridSearchItem[] }> {
+  const p = new URLSearchParams({ q, limit: String(limit) })
+  return get(`/grid/search?${p.toString()}`, 20_000)
 }
 
 export function fetchGridSaved(): Promise<{ items: GridSaved[] }> {

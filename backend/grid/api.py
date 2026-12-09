@@ -68,6 +68,12 @@ def _load_meta(code: str, refresh: bool = False) -> dict:
         raise HTTPException(503, str(e)) from e
 
 
+@router.get("/search")
+def search(q: str, limit: int = 12) -> dict:
+    """模糊搜索: 代码 / 中文名 / 拼音首字母(如 btkj→北特科技, hkw→海康威视)。"""
+    return {"items": sources.search_symbols(q, max(1, min(limit, 30)))}
+
+
 @router.get("/instrument")
 def instrument(code: str, refresh: bool = False) -> dict:
     """代码校验 + 按需抓取(命中缓存且新鲜时不打外部请求)。"""

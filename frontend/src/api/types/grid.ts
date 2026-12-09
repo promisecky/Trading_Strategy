@@ -205,6 +205,15 @@ export interface GridPlan {
   stop?: { mode: string; pct: number }
 }
 
+export interface GridSearchItem {
+  code: string
+  name: string
+  kind: 'stock' | 'etf'
+  kind_label: string
+  supported: boolean
+  reason: string
+}
+
 export interface GridSaved {
   id: number
   title: string

@@ -25,6 +25,7 @@ from grid.engine import (
     size_position,
     trend_check,
 )
+from grid.sources import _parse_suggest
 
 FIXTURE = Path(__file__).parent / "fixtures" / "grid_603009.json"
 
@@ -198,3 +199,31 @@ def test_lifo_pnl_on_round_trip():
     expect = sell["cash_flow"] - cost
     assert abs(sell["pnl"] - expect) < 0.02
     assert sell["pnl"] > 0 and sell["pnl_pct"] > 0.05  # 11.00 → 12.00 约 9% 毛利, 扣费后仍 >5%
+
+
+SAMPLE_SUGGEST = (
+    'var suggestvalue="sh000001,11,000001,sh000001,上证指数,,上证指数,99,1,,,,'
+    ';sz000001,11,000001,sz000001,平安银行,,平安银行,99,1,ESG,,,'
+    ';sh510300,203,510300,sh510300,沪深300ETF华泰柏瑞,,沪 深300ETF华泰柏瑞,99,1,,,,'
+    ';of510300,22,510300,of510300,沪深300ETF华泰柏瑞,,沪深300ETF华泰柏瑞,99,1,,,,'
+    ';sh688396,11,688396,sh688396,华润微,,华润微,99,1,,,,'
+    ';sz399998,11,399998,sz399998,中证煤炭,,中证煤炭,99,1,,,,'
+    ';bt,41,bt,bt,比特币,,比特币,99,1,,,,'
+    '";'
+)
+
+
+def test_parse_suggest_filters_index_and_unsupported():
+    """模糊搜索解析: 过滤指数/场外基金/境外品种, 去重, 科创板标不支持, 名称去高亮空格。"""
+    items = _parse_suggest(SAMPLE_SUGGEST, 20)
+    codes = [i["code"] for i in items]
+    assert "000001" in codes and "510300" in codes
+    assert codes.count("510300") == 1  # 203(场内) 与 22(场外) 同代码去重
+    assert "上证指数" not in [i["name"] for i in items]  # sh000xxx 指数剔除
+    assert "中证煤炭" not in [i["name"] for i in items]  # sz399xxx 指数剔除
+    assert "比特币" not in [i["name"] for i in items]  # 非沪深品种剔除
+    micro = next(i for i in items if i["code"] == "688396")
+    assert micro["supported"] is False and "科创板" in micro["reason"]
+    etf = next(i for i in items if i["code"] == "510300")
+    assert etf["kind"] == "etf" and etf["supported"] is True
+    assert etf["name"] == "沪深300ETF华泰柏瑞"  # 新浪高亮空格已去除
