@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
+import * as echarts from 'echarts'
 import type { GridBar, GridTrade } from '../../api/types'
 
 /** 日K网格工作台图表: 不复权蜡烛图 + 冻结档价 + 定价区间底纹 + 回放买卖点。
- *  拖选: 点击"框选区间"后由 ECharts brush(lineX) 取首尾索引换算成日期。 */
-export default function GridKline({ bars, lines, priceDecimals = 2, selection, trades = [], nextBuy, nextSell, stopLine, selecting, onSelect, height = 420 }: {
+ *  区域选择: 在图上按住鼠标左键横向拖动 → 取首尾 K 线日期作为定价区间(滚轮缩放/底部滑块平移)。 */
+export default function GridKline({ bars, lines, priceDecimals = 2, selection, trades = [], nextBuy, nextSell, stopLine, onSelect, height = 420 }: {
   bars: GridBar[]
   lines?: number[]
   priceDecimals?: number
@@ -13,37 +14,98 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
   nextBuy?: number | null
   nextSell?: number | null
   stopLine?: number | null
-  selecting?: boolean
   onSelect?: (start: string, end: string) => void
   height?: number
 }) {
   const chartRef = useRef<any>(null)
+  const [ready, setReady] = useState(0)
   const dates = useMemo(() => bars.map(b => b.date), [bars])
 
-  const inst = () => chartRef.current?.getEchartsInstance?.()
-
-  // 框选模式开关(全局 cursor)
+  // 拖拽框选(直接挂在 zrender 上): 拖动实时画预览矩形, 松手取首尾日期
   useEffect(() => {
-    const e = inst()
-    if (!e) return
-    e.dispatchAction({
-      type: 'takeGlobalCursor',
-      key: 'brush',
-      brushOption: { brushType: selecting ? 'lineX' : false, brushMode: 'single' },
-    })
-  }, [selecting])
+    const e = chartRef.current?.getEchartsInstance?.()
+    if (!e || dates.length === 0) return
+    const zr = e.getZr()
+    let startIdx: number | null = null
+    let startX: number | null = null
+    let rect: any = null
 
-  const onEvents = useMemo(() => ({
-    brushselected: (ev: any) => {
-      const sel = ev?.batch?.[0]?.selected?.[0]
-      const idx: number[] = sel?.dataIndex || []
-      if (idx.length < 2 || !onSelect) return
-      const [i0, i1] = [Math.min(...idx), Math.max(...idx)]
-      if (i0 === i1) return
-      onSelect(dates[i0], dates[i1])
-      inst()?.dispatchAction({ type: 'brush', command: 'clear', areas: [] })
-    },
-  }), [dates, onSelect])
+    const idxAt = (x: number): number | null => {
+      // 类目轴: 标量 x 直接返回类目索引(数组入参在 5.x 会返回 null, 已验证)
+      let v: unknown = null
+      try {
+        v = (e as any).convertFromPixel({ xAxisIndex: 0 }, x)
+      } catch {
+        v = null
+      }
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        try {
+          const arr = (e as any).convertFromPixel({ seriesIndex: 0 }, [x, 0]) as number[] | null
+          v = Array.isArray(arr) ? arr[0] : null
+        } catch {
+          v = null
+        }
+      }
+      if (typeof v !== 'number' || !Number.isFinite(v)) return null
+      return Math.max(0, Math.min(dates.length - 1, Math.round(v)))
+    }
+    const inGrid = (y: number) => y > 0 && y < zr.getHeight() - 56 // 排除底部滑块区
+    const clearRect = () => {
+      if (rect) { zr.remove(rect); rect = null }
+    }
+    const onDown = (ev: any) => {
+      if (!inGrid(ev.offsetY)) return
+      const i = idxAt(ev.offsetX)
+      if (i == null) return
+      startIdx = i
+      startX = ev.offsetX
+    }
+    const onMove = (ev: any) => {
+      if (startX == null || startIdx == null || !inGrid(ev.offsetY)) return
+      const x0 = Math.min(startX, ev.offsetX)
+      const x1 = Math.max(startX, ev.offsetX)
+      if (!rect) {
+        rect = new echarts.graphic.Rect({
+          shape: { x: x0, y: 0, width: x1 - x0, height: zr.getHeight() },
+          style: { fill: 'rgba(56,189,248,0.12)', stroke: 'rgba(56,189,248,0.85)', lineWidth: 1 },
+          silent: true,
+          z: 100,
+        })
+        zr.add(rect)
+      } else {
+        rect.attr({ shape: { x: x0, y: 0, width: x1 - x0, height: zr.getHeight() } })
+      }
+      zr.refresh()
+    }
+    const finish = (ev: any, commit: boolean) => {
+      const s = startIdx
+      const sx = startX
+      startIdx = null
+      startX = null
+      clearRect()
+      if (!commit || s == null || sx == null) return
+      if (Math.abs(ev.offsetX - sx) < 6) return // 太小当成误点
+      const endIdx = idxAt(ev.offsetX)
+      if (endIdx == null || endIdx === s) return
+      const a = Math.min(s, endIdx)
+      const b = Math.max(s, endIdx)
+      onSelect?.(dates[a], dates[b])
+    }
+    const onUp = (ev: any) => finish(ev, true)
+    const onOut = (ev: any) => finish(ev, false)
+
+    zr.on('mousedown', onDown)
+    zr.on('mousemove', onMove)
+    zr.on('mouseup', onUp)
+    zr.on('globalout', onOut)
+    return () => {
+      zr.off('mousedown', onDown)
+      zr.off('mousemove', onMove)
+      zr.off('mouseup', onUp)
+      zr.off('globalout', onOut)
+      clearRect()
+    }
+  }, [ready, dates, onSelect])
 
   const option = useMemo(() => {
     const candles = bars.map(b => [b.open, b.close, b.low, b.high])
@@ -123,15 +185,6 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
     return {
       backgroundColor: 'transparent',
       animation: false,
-      toolbox: { show: false, feature: { brush: { type: ['lineX', 'clear'] } } },
-      brush: {
-        xAxisIndex: 0,
-        brushType: 'lineX',
-        brushMode: 'single',
-        throttleType: 'debounce',
-        throttleDelay: 250,
-        outOfBrush: { colorAlpha: 0.15 },
-      },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'cross', lineStyle: { color: '#4b5563' } },
@@ -167,7 +220,9 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
         axisLabel: { color: '#9ca3af', fontSize: 10 },
       },
       dataZoom: [
-        { type: 'inside', start: dates.length > 420 ? 100 - (420 / dates.length) * 100 : 0, end: 100 },
+        // 拖动改为框选定价区间, 因此关掉 inside 的拖拽平移(滚轮缩放/底部滑块平移仍可用)
+        { type: 'inside', start: dates.length > 420 ? 100 - (420 / dates.length) * 100 : 0, end: 100,
+          moveOnMouseMove: false, zoomOnMouseWheel: true, moveOnMouseWheel: false },
         { type: 'slider', height: 16, bottom: 8, borderColor: '#374151', textStyle: { color: '#9ca3af', fontSize: 10 } },
       ],
       series: [
@@ -194,10 +249,10 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
     <ReactECharts
       ref={chartRef}
       option={option}
-      style={{ height }}
+      style={{ height, cursor: 'crosshair' }}
       notMerge
       lazyUpdate
-      onEvents={onEvents}
+      onChartReady={() => setReady(r => r + 1)}
     />
   )
 }

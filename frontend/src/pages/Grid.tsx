@@ -83,7 +83,6 @@ export default function Grid() {
   const [kline, setKline] = useState<GridKlineResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [selecting, setSelecting] = useState(false)
   const [planning, setPlanning] = useState(false)
   const [resp, setResp] = useState<GridPlanResponse | null>(null)
   const [computedKey, setComputedKey] = useState<string | null>(null)
@@ -278,9 +277,11 @@ export default function Grid() {
   }, [meta, mismatch, form])
 
   const onSelectRange = useCallback((s: string, e: string) => {
-    setSelecting(false)
-    patch({ selStart: s, selEnd: e, replayStart: form.replayStart && form.replayStart > e ? form.replayStart : shiftDate(e, 1) })
-  }, [patch, form.replayStart])
+    // 回放日直接顺延到区间止之后的第一个交易日(没有后续行情才退回自然日+1)
+    const nextBar = bars.find(b => b.date > e)?.date
+    patch({ selStart: s, selEnd: e, replayStart: nextBar ?? shiftDate(e, 1) })
+    setNotice(`已框选 ${s} ~ ${e}（${meta?.name ?? ''}）—— 确认后可点「计算并回放」`)
+  }, [patch, bars, meta])
 
   const lineRows = plan?.line_rows ?? []
   const metrics = plan?.replay?.metrics
@@ -420,14 +421,11 @@ export default function Grid() {
       {meta && (
         <div className="bg-gray-900 border border-gray-800 rounded-lg p-3">
           <div className="flex items-center gap-3 mb-2 flex-wrap">
-            <button
-              onClick={() => setSelecting(s => !s)}
-              className={`px-3 py-1 rounded text-xs border ${selecting ? 'bg-cyan-600 border-cyan-500 text-white' : 'border-gray-700 text-gray-400 hover:text-white'}`}
-            >
-              {selecting ? '在图上拖选区间… (再点取消)' : '在图上框选定价区间'}
-            </button>
+            <span className="text-xs text-gray-400">
+              <span className="text-cyan-400 font-medium">在图上按住左键横向拖动</span> 即可框选定价区间（滚轮缩放 · 底部滑块平移）
+            </span>
             <span className="text-xs text-gray-500">
-              黄实线=锚线(区间末收盘), 绿虚线=初始买线, 红虚线=初始卖线; 蓝圈=买入, 红圈=卖出(标注该笔盈亏, 绿盈红亏), 橙菱形=止损
+              黄实线=锚线(区间末收盘), 绿虚线=初始买线, 红虚线=初始卖线, 橙点线=止损线; 蓝圈=买入, 红圈=卖出(标注该笔盈亏, 盈绿亏红), 橙菱形=止损
             </span>
           </div>
           <GridKline
@@ -441,7 +439,6 @@ export default function Grid() {
             stopLine={showPlan && plan!.stop?.mode === 'line'
               ? plan!.grid!.lines[0] * (1 - (plan!.stop?.pct ?? 0))
               : null}
-            selecting={selecting}
             onSelect={onSelectRange}
           />
         </div>
