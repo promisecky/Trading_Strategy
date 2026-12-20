@@ -1,0 +1,109 @@
+import { useState } from 'react'
+import type { V10Controls, V10Profile } from '../../api/types'
+import { num } from './format'
+
+const MAX_BUDGET = 1_000_000_000
+const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+function Setup({ market, save, busy, close }: V10Controls & { close: () => void }) {
+  const [date, setDate] = useState(market.plan.asof)
+  const [cash, setCash] = useState(String(market.initial))
+  const [title, setTitle] = useState('')
+  const [error, show] = useState('')
+  const { daily, plan } = market
+  const budget = Number(cash)
+  const end = market.today && market.today > plan.asof && plan.next && market.today < plan.next
+    ? market.today : plan.asof
+  const i = daily.findIndex(day => day.date > date)
+  const start = daily[(i < 0 ? daily.length : i) - 1]?.date
+  const first = (i >= 0 ? daily[i]?.date : plan.next) || '待更新交易日历'
+  const valid = date >= daily[0].date && date <= end && !!start && /^\d+$/.test(cash) && budget >= 1 && budget <= MAX_BUDGET
+  async function create() {
+    if (!valid) return
+    try {
+      await save({ id: id(), revision: 0, name: title.trim() || '跟投 ' + date, start_date: start,
+        budget, receipts: [], mode: start === plan.asof ? 'confirmed' : 'simulation' })
+      close()
+    } catch { /* 由统一错误栏显示，保留输入 */ }
+  }
+  async function restore(file?: File) {
+    if (!file) return
+    show('')
+    try {
+      const a: V10Profile = JSON.parse(await file.text())
+      if (typeof a.name !== 'string' || !Array.isArray(a.receipts) || !a.start_date) throw new Error()
+      await save({ id: id(), revision: 0, mode: 'confirmed', budget: a.budget, start_date: a.start_date,
+        name: a.name.slice(0, 18) + ' · 恢复', receipts: a.receipts })
+      close()
+    } catch { show('备份未导入，请检查文件和行情覆盖范围。原账户已保留。') }
+  }
+  return <form className="setup" onSubmit={e => { e.preventDefault(); void create() }}>
+    <div className="v-row">
+      <label>账户名（选填）<input maxLength={24} value={title} onChange={e => setTitle(e.target.value)} placeholder="我的基金账户" /></label>
+      <label>从哪天晚上开始<input type="date" value={date} min={daily[0].date} max={end} onChange={e => setDate(e.target.value)} /></label>
+      <label>现金预算（整数元）<input inputMode="numeric" value={cash} onChange={e => setCash(e.target.value)} /></label>
+      <button type="button" className="link" onClick={() => setDate(plan.asof)}>最近收盘</button>
+      <button className="primary" disabled={!valid || busy}>{busy ? '正在核对…' : '确认建账'}</button>
+      <button type="button" onClick={close} disabled={busy}>取消</button>
+    </div>
+    {valid ? <p className="fresh">初始现金 {num(budget)} 元 · 0 持仓 · 按 {start} 收盘起算 · 最早可执行日 {first}</p>
+      : <p className="warn">请选择有效日期，预算须在 1 元至 10 亿元之间。</p>}
+    <p>休市日取最近一次已收盘行情。开账前的交易不计入持仓。选历史日期会先展示同步模拟，选最近收盘会先展示成交账。</p>
+    <p>预算和回单只保存在当前浏览器，计算时会发往本系统。清理浏览器或换设备前请备份。新建不会覆盖已有账户。跟投页可见时会自动尝试补齐收盘行情。</p>
+    <label className="link restore">导入跟投备份<input type="file" hidden accept=".json" disabled={busy}
+      onChange={e => { void restore(e.target.files?.[0]); e.target.value = '' }} /></label>
+    {error && <p role="alert" className="warn">{error}</p>}
+  </form>
+}
+
+function backup(a: V10Profile) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(a)], { type: 'application/json' }))
+  link.download = 'V10-跟投备份-' + a.start_date + '-' + a.revision + '.json'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+export default function Accounts(props: V10Controls & { adding: boolean; toggle: (show: boolean) => void }) {
+  const { adding, toggle } = props
+  const { selected: a, shelf, busy, choose, save } = props
+  const recent = a?.receipts[a.receipts.length - 1]?.date
+  function undo() {
+    if (a && recent && window.confirm('撤回 ' + recent + ' 当天的全部回单并重新核对？其他日期不受影响。')) {
+      void save({ ...a, receipts: a.receipts.filter(r => r.date !== recent) }).catch(() => {})
+    }
+  }
+  return <section className="accounts">
+    <div className="head v-row">
+      <div className="seg">
+        <button disabled={busy} aria-pressed={!a && !adding} onClick={() => { toggle(false); choose('') }}>历史回测</button>
+        <button disabled={busy} aria-pressed={!!a || adding} onClick={() => {
+          if (a) toggle(false)
+          else if (shelf.accounts.length) { toggle(false); choose(shelf.accounts[0].id) }
+          else toggle(true)
+        }}>我的跟投</button>
+      </div>
+      {a ? <>
+        <select aria-label="切换跟投账户" value={a.id} disabled={busy} onChange={e => choose(e.target.value)}>
+          {shelf.accounts.map(x => <option key={x.id} value={x.id}>{x.name} · {num(x.budget, 0)} 元</option>)}
+        </select>
+        <span>起算 {a.start_date} · 初始空仓</span>
+        <div className="seg right">
+          {(['confirmed', 'simulation'] as const).map(mode => <button key={mode} disabled={busy}
+            aria-pressed={a.mode === mode} onClick={() => { if (mode !== a.mode) void save({ ...a, mode }).catch(() => {}) }}>
+            {mode === 'confirmed' ? '成交账' : '同步模拟'}</button>)}
+        </div>
+        <button className="link" disabled={busy} onClick={() => backup(a)}>备份</button>
+      </> : <span>历史账户从 {props.market.daily[0].date} 起连续运行。跟投从自选日期和现金预算开始。</span>}
+      <button className={'primary' + (a ? '' : ' right')} disabled={busy} onClick={() => toggle(!adding)}>
+        {adding ? '收起' : a || shelf.accounts.length ? '新建跟投' : '从现金开始跟投'}</button>
+    </div>
+    {adding && <Setup {...props} close={() => toggle(false)} />}
+    {a && !adding && <div className="v-row caption">
+      {a.mode === 'confirmed' ? <>
+        <span>仅按已确认回单记账 · 已核对 {a.receipts.length} 笔 · 保存在本机浏览器 · 页面打开时自动补行情</span>
+        {recent && <button className="link right" disabled={busy} onClick={undo}>撤回 {recent} 回单</button>}
+      </> : <span>页面打开时自动补行情并按策略模拟成交，未使用个人回单。实际下单前请切回成交账核对仓位。</span>}
+    </div>}
+  </section>
+}

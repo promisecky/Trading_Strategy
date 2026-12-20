@@ -1,0 +1,101 @@
+import { useState } from 'react'
+import type { V10Overview } from '../api/types'
+import { useFollowRefresh, useV10 } from '../hooks/useV10'
+import Accounts from '../components/v10/Accounts'
+import Positions from '../components/v10/Positions'
+import Receipts from '../components/v10/Receipts'
+import { useV10Follow } from '../hooks/useV10Follow'
+import Plan from '../components/v10/Plan'
+import Rules from '../components/v10/Rules'
+import { Performance, Analysis } from '../components/v10/Performance'
+import { Candles, History } from '../components/v10/History'
+import { num, pct, rate, tone, wan } from '../components/v10/format'
+import '../components/v10/workbench.css'
+
+const pages = ['次日计划', '回测分析', '标的 K 线', '交易明细', '策略说明']
+function Summary({ data }: { data: V10Overview }) {
+  const { daily, initial, summary: s } = data
+  const last = daily[daily.length - 1]
+  const cards = [
+    [data.mode === 'confirmed' ? '记账总资产' : '模拟总资产', data.mode ? num(last.value) : wan(last.value),
+      '初始 ' + (data.mode ? num(initial, 0) + ' 元' : wan(initial)), ''],
+    ['累计收益', pct(s.total), '净收益 ' + (data.mode ? num(last.value - initial) + ' 元' : wan(last.value - initial)), tone(s.total)],
+    [data.mode && data.daily.length < 243 ? '年化收益（短期折算）' : '年化收益', pct(s.cagr), '年化波动 ' + pct(s.volatility), tone(s.cagr ?? 0)],
+    ['最大回撤', pct(s.drawdowns[0]?.mdd ?? 0), '当前回撤 ' + pct(last.drawdown), 'loss'],
+    ['平仓胜率', rate(s.wins, s.closed), s.wins + ' 胜 / ' + s.closed + ' 轮 · 夏普 ' + num(s.sharpe), ''],
+    [data.mode === 'confirmed' ? '记账仓位' : '模拟仓位', pct(last.exposure * 100), '平均仓位 ' + pct(s.avg), 'blue'],
+  ]
+  return <div className={data.mode ? "kpis personal" : "kpis"}>{cards.map(([title, value, more, color]) =>
+    <div key={title}><span>{title}</span><b className={color}>{value}</b><span>{more}</span></div>)}</div>
+}
+
+function BookView({ data, unavailable }: { data: V10Overview; unavailable: boolean }) {
+  const [page, select] = useState(0)
+  const [focus, set] = useState({ code: '512100', date: '' })
+  function inspect(code: string, date = '') {
+    set({ code, date })
+    select(2)
+    window.scrollTo({ top: 0 })
+  }
+  const last = data.daily[data.daily.length - 1]
+  const previous = data.daily[data.daily.length - 2]
+  const change = last.value - (previous?.value ?? data.initial)
+  return <>
+    {data.mode && <div className="v-row interval">
+      <strong>{data.mode === 'confirmed' ? '成交账' : '同步模拟'} · {data.daily[0].date} 至 {last.date}</strong>
+      <span>{data.daily.length} 个交易日</span>
+      <span>当日盈亏 <b className={tone(change)}>{num(change)} 元</b></span>
+      <span>现金 {num(last.cash)}</span><span>应收 {num(last.receivable)}</span>
+      <span>{Object.keys(last.units).length} 只持仓</span>
+    </div>}
+    <Summary data={data} />
+    <nav>{pages.map((t, i) => <button key={t} aria-pressed={i === page} onClick={() => select(i)}>
+      {data.mode && i === 1 ? '账户分析' : t}</button>)}</nav>
+    <div hidden={page !== 0 || !!data.awaiting?.length}><Plan data={data} inspect={inspect} unavailable={unavailable} /></div>
+    {page <= 1 && <Positions data={data} inspect={inspect} />}
+    {page === 0 && <Performance data={data} />}
+    {page === 1 && <Analysis data={data} inspect={inspect} />}
+    {page === 2 && <>
+      <Candles {...focus} data={data} inspect={inspect} />
+      <History focus={focus.code} data={data} inspect={inspect} />
+    </>}
+    {page === 3 && <History data={data} inspect={inspect} />}
+    {page === 4 && <Rules data={data} />}
+    <footer>模拟已扣交易费，未计市场冲击。成交账依据个人回单及模型分红规则估值，请与券商核对。系统不会自动下单。</footer>
+  </>
+}
+
+export default function V10() {
+  const { query, refresh } = useV10()
+  const market = query.data
+  const follow = useV10Follow(market)
+  const { selected, busy, save } = follow
+  const [adding, setAdding] = useState(false)
+  const data = selected ? follow.query.data : market
+  const bad = query.isError || refresh.isError
+  useFollowRefresh(market?.plan, !!selected && !adding && !busy && !query.isError && !refresh.isPending, refresh.mutate)
+  return <div className="v10">
+    <header className="v-row">
+      <h1>五基金策略 <em>V10</em></h1>
+      {market && !selected && <span>模拟回测 {market.daily[0].date} — {market.plan.asof} · {num(market.daily.length, 0)} 个交易日</span>}
+      <div className="v-row right">
+        {market && <span className={bad || market.plan.blocked ? 'warn' : 'fresh'}>● 数据截至 {market.plan.asof}</span>}
+        <button className="primary" disabled={busy || refresh.isPending || query.isFetching} onClick={() => refresh.mutate()}>
+          {refresh.isPending ? '更新中…' : '更新行情'}</button>
+      </div>
+    </header>
+    {query.isPending && <p className="notes">核验行情、回放组合交易中…</p>}
+    {bad && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}
+      <button className="link" onClick={() => query.refetch()}>重新读取</button></p>}
+    {refresh.isSuccess && <p role="status" className="fresh">{refresh.data.message}</p>}
+    {market && <Accounts market={market} {...follow} adding={adding} toggle={setAdding} />}
+    {follow.error && <p role="alert" className="notice">{follow.error}</p>}
+    {!adding && selected && follow.query.isPending && <p className="notes">重放独立账户…</p>}
+    {!adding && data && <>
+      {!!data.awaiting?.length && selected &&
+        <Receipts key={selected.id + selected.revision + data.awaiting[0].date} data={data} profile={selected} save={save} busy={busy || bad} />}
+      <BookView key={(selected?.id || 'base') + data.mode} data={data}
+        unavailable={bad || busy || refresh.isPending || follow.query.isError} />
+    </>}
+  </div>
+}

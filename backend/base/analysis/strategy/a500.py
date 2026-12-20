@@ -1,88 +1,18 @@
-"""中证A500 (159352) — 复用沪深300买卖点日期。
+"""中证 A500 与沪深 300 走势接近，复用 510300 正式版择时，以 159352 价格计量。
 
-核心认知:
-  A500与沪深300成分股高度重叠, 走势几乎一致。A500自身不产生买卖信号,
-  完全由沪深300(510300)的通用策略决定买卖日期, 再映射到A500的价格上。
-
-  A500的数据仅用于展示(价格/收益), 不参与信号生成。
-
-算法:
-  1. 对510300运行混合策略 `strategy_hs300`(熊市恐慌底波段 + 牛市趋势持有,
-     与 510300 页面「共振买卖点」完全一致)
-  2. 提取买卖点日期集合
-  3. 在A500价格序列上查找对应日期, 构建A500交易记录
-  4. 计算A500口径的收益指标
+2025-04-07 旧调用遗漏成交额与融资分位，使两端方向相反。由路由一次性注入完整
+参考行情，再通过共享函数映射，避免上市或停牌前缺失买点导致孤立卖出。
 """
 
 from __future__ import annotations
 
+from base.analysis.strategy.hs300 import run_hs300_strategy
+from base.analysis.strategy.reference import map_reference
+
 A500_CODE = "159352"
-HS300_CODE = "510300"
 
 
-def run_a500_strategy(a500_rows, hs300_rows):
-    """用沪深300的买卖日期映射到A500价格(信号来源 = strategy_hs300, 与 510300 完全一致)。"""
-    from base.analysis.strategy.hs300 import run_hs300_strategy
-
-    hs_result = run_hs300_strategy(hs300_rows)
-    trade_map = {t["date"]: t["action"] for t in hs_result.get("trades", [])}
-
-    a500_by_date = {r["date"]: r for r in a500_rows}
-    trades = []
-    for d in sorted(trade_map):
-        if d not in a500_by_date:
-            continue
-        row = a500_by_date[d]
-        trades.append({"date": d, "action": trade_map[d], "price": row["close_price"], "reason": "复用沪深300信号"})
-
-    position = 1.0 if trades and trades[-1]["action"] == "BUY" else 0.0
-    last_close = a500_rows[-1].get("close_price", 0) if a500_rows else 0
-    metrics = _calc_metrics(trades, last_close, position)
-    return {"code": A500_CODE, "trades": trades, "metrics": metrics, "holding": position > 0}
-
-
-def _calc_metrics(trades, last_close, position):
-    rounds = []
-    buy_price = buy_date = None
-    for t in trades:
-        if t["action"] == "BUY":
-            buy_price = t["price"]
-            buy_date = t["date"]
-        elif t["action"] == "SELL" and buy_price is not None:
-            ret = (t["price"] - buy_price) / buy_price * 100
-            rounds.append(
-                {
-                    "buy_date": buy_date,
-                    "sell_date": t["date"],
-                    "buy_price": buy_price,
-                    "sell_price": t["price"],
-                    "return_pct": round(ret, 2),
-                }
-            )
-            buy_price = None
-    if position > 0 and buy_price is not None:
-        ret = (last_close - buy_price) / buy_price * 100
-        rounds.append(
-            {
-                "buy_date": buy_date,
-                "sell_date": None,
-                "buy_price": buy_price,
-                "sell_price": last_close,
-                "return_pct": round(ret, 2),
-            }
-        )
-    total_ret = 1.0
-    wins = 0
-    for r in rounds:
-        total_ret *= 1 + r["return_pct"] / 100
-        if r["return_pct"] > 0:
-            wins += 1
-    n = len(rounds) or 1
-    return {
-        "rounds": rounds,
-        "total_return_pct": round((total_ret - 1) * 100, 2),
-        "round_count": len(rounds),
-        "win_count": wins,
-        "win_rate": round(wins / n * 100, 1),
-        "trade_count": len(trades),
-    }
+def run_a500_strategy(a500_rows: list[dict], hs300_rows: list[dict] | None) -> dict:
+    """hs300_rows 使用路由注入分位后的日线，与沪深 300 页面同口径。"""
+    signals = run_hs300_strategy(hs300_rows or [])["trades"]
+    return map_reference(A500_CODE, a500_rows, signals, "复用沪深300信号")

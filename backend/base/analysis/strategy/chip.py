@@ -11,12 +11,12 @@
 算法:
   1. 参考端买卖点由 router 调 kc50(含 _tp 成交额分位注入)算好后传入
   2. 按日期在 588200 收盘价上成交; 缺K线(上市前/停牌)的日期跳过
-  3. 强制 BUY/SELL 交替: 若某轮的一腿被跳过, 另一腿一并丢弃, 不留下孤立的反向单
+  3. 强制 BUY/SELL 交替。缺买价时跳过孤立卖单，缺卖价时持有到下一有效卖点。
 """
 
 from __future__ import annotations
 
-from base.analysis.strategy.metrics import calc_round_metrics
+from base.analysis.strategy.reference import map_reference
 
 CHIP_CODE = "588200"
 REASON = "复用科创50信号"
@@ -24,23 +24,4 @@ REASON = "复用科创50信号"
 
 def run_chip_strategy(rows: list[dict], ref_trades: list[dict]) -> dict:
     """把 588000 的买卖日期映射到 588200 的价格上。rows 须升序。"""
-    by_date = {r["date"]: r for r in rows}
-    trades: list[dict] = []
-    in_pos = False
-    for t in ref_trades:
-        row = by_date.get(t["date"])
-        if row is None or row.get("close_price") is None:
-            continue
-        if (t["action"] == "BUY") == in_pos:  # 同向重复 = 该轮另一腿缺K线, 丢弃
-            continue
-        in_pos = not in_pos
-        trades.append({"date": t["date"], "action": t["action"], "price": row["close_price"], "reason": REASON})
-
-    position = 1.0 if in_pos else 0.0
-    last_close = rows[-1].get("close_price") or 0.0 if rows else 0.0
-    return {
-        "code": CHIP_CODE,
-        "trades": trades,
-        "metrics": calc_round_metrics(trades, last_close, position),
-        "holding": position > 0,
-    }
+    return map_reference(CHIP_CODE, rows, ref_trades, REASON)

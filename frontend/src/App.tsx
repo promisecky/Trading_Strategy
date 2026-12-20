@@ -14,6 +14,7 @@ import DataManage from './pages/DataManage'
 import ScheduledTasks from './pages/ScheduledTasks'
 import Value from './pages/Value'
 import Quad from './pages/Quad'
+import V10 from './pages/V10'
 import Bottom from './pages/Bottom'
 import Grid from './pages/Grid'
 import Methodology from './pages/Methodology'
@@ -37,7 +38,9 @@ export default function App() {
           <Route path="/portfolio" element={<PortfolioBacktest />} />
           <Route path="/quad" element={<Quad />} />
           <Route path="/value" element={<Value />} />
-          <Route path="/bottom" element={<Bottom />} />
+          <Route path="/v10" element={<V10 />} />
+          <Route path="/bottom" element={<Navigate to="/v10" replace />} />
+          <Route path="/bottom/archive" element={<Bottom />} />
           <Route path="/grid" element={<Grid />} />
           <Route path="/supply" element={<PrimaryExit />} />
           <Route path="/sentiment" element={<Sentiment />} />

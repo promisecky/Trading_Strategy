@@ -1,0 +1,163 @@
+"""读取经过实测对账的 V10 基线与独立增量日志。页面加载只读，显式更新才联网。
+完整性失败时不覆盖最后成功的输入，后台重启后按原始日记录继续回放。
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import threading
+import time
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+
+from base.config import REFRESH_MIN_INTERVAL_SEC, WORKSPACE
+from base.fetch import v10
+from base.store.v10_sources import local_inputs
+from portfolio.analysis.focus.domestic.observations import endpoint
+from portfolio.analysis.research.ranks import audit_ranks
+from portfolio.v10.analysis.inputs import CHINA, INDEX, extend, window
+from portfolio.v10.analysis.model import CORE, FROZEN, NAMES, Replay, replay
+from portfolio.v10.analysis.report import report
+
+BASE = Path(__file__).parent / "data" / "v10.json.gz"
+DIGEST = "3f3fcecb2015a759a24d680413de612445c67f4c02443241a54224ae1a34fc24"
+ROOT = WORKSPACE / "v10"
+LOCK = threading.RLock()
+BATCH = 10
+_last_fetch = float("-inf")
+
+
+@lru_cache(maxsize=1)
+def _seed() -> dict:
+    raw = BASE.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != DIGEST:
+        raise ValueError("V10 冻结行情摘要不符")
+    seed = json.loads(gzip.decompress(raw))
+    audit_ranks(seed["ranks"], seed["market"])
+    return seed
+
+
+def _context() -> tuple[list[str], dict, dict]:
+    now = datetime.now(CHINA)
+    db = local_inputs(FROZEN, now.date().isoformat())
+    days = sorted(set(_seed()["calendar"]) | {d for d in db.get("days", []) if d > _seed()["calendar"][-1]})
+    return days, window(days, now), db
+
+
+def _rows() -> list[dict]:
+    rows = list(_seed()["tail"])
+    for file in sorted(ROOT.glob("*.json")):
+        payload = file.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != file.stem.split("_")[-1]:
+            raise ValueError("V10 日记录摘要不符")
+        rows.append(json.loads(payload))
+    return rows
+
+
+@lru_cache(maxsize=1)
+def _load(end_date: str, calendar: tuple[str, ...]) -> tuple[Replay, dict]:
+    rows = [r for r in _rows() if r["date"] <= end_date]
+    history = replay(extend(_seed(), rows, list(calendar)))
+    if history.book["dates"][-1] != end_date:
+        raise ValueError("数据截止日不一致")
+    return history, {**report(history), "observed": rows[-1]["seen"]}
+
+
+def current() -> tuple[Replay, dict, dict]:
+    with LOCK:
+        days, clock, _ = _context()
+        end = _rows()[-1]["date"]
+        r, report_data = _load(end, tuple(days))
+        return r, report_data, clock
+
+
+def _check_previous(row: dict, prices: dict, events: dict, db: dict) -> None:
+    """增量以相邻已存日为锚点。复核报价与新增除息，防止供应商静默改写历史。"""
+    d = row["date"]
+    for c, quote in row["quotes"].items():
+        if prices[c].get(d) != quote:
+            raise ValueError(f"{c} {d} 前一交易日行情缺失或发生修订")
+        if c != INDEX and events[c].get(d) != row["events"].get(c):
+            raise ValueError(f"{c} {d} 前一交易日分红发生修订")
+    for c, old in row["shares"].items():
+        # 共用库保留四位亿份，交易所原始份额精度更高
+        stored = db.get("shares", {}).get(row["previous"], {}).get(c)
+        if stored is not None and round(stored, 4) != round(old, 4):
+            raise ValueError(f"{c} 已用份额发生修订，请核实")
+
+
+def _collect(missing: list[str], anchor: dict, db: dict) -> list[dict]:
+    prev = anchor["date"]
+    start, last = missing[0], missing[-1]
+    turns = db.get("turnover", {})
+    if not all(turns.get(d) for d in missing):
+        turns.update(v10.turnover(start, last))
+    margins = db.get("margin", {})
+    if not all(margins.get(d) for d in [prev, *missing[:-1]]):
+        margins.update(v10.financing())
+    prices = {}
+    events = {}
+    for c in (*NAMES, INDEX):
+        prices[c] = v10.quotes(c, prev, last)
+        if not prices[c]:
+            raise ValueError(f"{c} 双源行情不可用，稍后重试")
+        if c != INDEX:
+            payments = v10.actions(c)
+            if payments is None:
+                raise ValueError(f"{c} 分红日历不可用")
+            events[c] = payments
+    _check_previous(anchor, prices, events, db)
+    rows: list[dict] = []
+    for d in missing:
+        shares = {c: db.get("shares", {}).get(prev, {}).get(c) for c in CORE}
+        if not all(shares.values()):
+            shares = v10.shares(endpoint(prev), prev, tuple(CORE))
+        if not shares or not turns.get(d) or not margins.get(prev) or not all(d in x for x in prices.values()):
+            if rows:
+                break
+            raise ValueError(f"{d} 行情、成交额或 {prev} 份额与融资未齐")
+        rows.append(
+            {
+                "date": d,
+                "previous": prev,
+                "quotes": {c: x[d] for c, x in prices.items()},
+                "shares": shares,
+                "turnover": turns[d],
+                "margin": margins[prev],
+                "events": {c: x[d] for c, x in events.items() if d in x},
+                "seen": datetime.now(CHINA).isoformat(),
+            }
+        )
+        prev = d
+    return rows
+
+
+def refresh() -> dict:
+    global _last_fetch
+    with LOCK:
+        days, clock, db = _context()
+        rows = _rows()
+        last = rows[-1]["date"]
+        target = clock["expected"]
+        missing = [d for d in days if last < d <= target][:BATCH] if target else []
+        if not missing:
+            return {"message": clock["blocked"] or "已覆盖最近收盘日，无需更新"}
+        if time.monotonic() - _last_fetch < REFRESH_MIN_INTERVAL_SEC:
+            raise ValueError("正在冷却，请两分钟后再试")
+        _last_fetch = time.monotonic()
+        incoming = _collect(missing, rows[-1], db)
+        candidate = replay(extend(_seed(), rows + incoming, days))
+        old = _load(last, tuple(days))[0].book
+        if any(candidate.book[key][: len(old[key])] != old[key] for key in ("ledger", "trades", "missed", "attempts")):
+            raise ValueError("历史账本发生变化，拒绝覆盖")
+        ROOT.mkdir(parents=True, exist_ok=True)
+        for row in incoming:
+            data = json.dumps(row, sort_keys=True, allow_nan=False).encode()
+            name = f"{row['date']}_{hashlib.sha256(data).hexdigest()}.json"
+            tmp = ROOT / (name + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(ROOT / name)
+        return {"message": f"已补齐 {len(incoming)} 日，最新 {incoming[-1]['date']}"}

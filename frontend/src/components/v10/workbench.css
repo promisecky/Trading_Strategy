@@ -1,0 +1,133 @@
+.v10 {
+  --line: #233046;
+  --card: #101928;
+  --mute: #98aac1;
+  --accent: #5eead4;
+  color: var(--mute);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin: 0 auto;
+  max-width: 1660px;
+}
+.v10 .v-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px }
+.v10 h1, .v10 h2, .v10 strong, .v10 b { color: #eff6ff; font-weight: 600 }
+.v10 h1 { font-size: 22px; letter-spacing: .4px }
+.v10 h2 { font-size: 16px }
+.v10 em { font-size: 12px; font-style: normal; vertical-align: middle; color: var(--accent); padding: 3px 7px; background: #113338; border-radius: 5px }
+.v10 .right { margin-left: auto }
+.v10 button { transition: background .14s, color .14s }
+.v10 button:hover { color: white }
+.v10 button:disabled { opacity: .55; cursor: wait }
+.v10 form button:disabled { cursor: not-allowed }
+.v10 button:focus-visible, .v10 input:focus, .v10 select:focus { outline: 2px solid #38bdf8; outline-offset: 1px }
+.v10 .primary { color: #a5f3eb; background: #103c40; border: 1px solid #21615e; padding: 7px 15px; border-radius: 7px; font-weight: 600 }
+.v10 .primary:hover { background: #175050 }
+.v10 .fresh { color: var(--accent); font-size: 12px }
+.v10 header, .v10 section, .v10 .kpis, .v10 nav, .v10 .notice { margin-bottom: 16px }
+.v10 .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px }
+.v10 section, .v10 .kpis>div { background: var(--card); border: 1px solid var(--line); border-radius: 11px; overflow: hidden }
+.v10 .kpis>div { padding: 14px 16px; font-size: 12px }
+.v10 .kpis b { display: block; margin: 4px 0; font-size: clamp(18px, 1.5vw, 26px) }
+.v10 .gain { color: #fb7185 }
+.v10 .loss { color: #34d399 }
+.v10 .blue, .v10 .link { color: #86bdff }
+.v10 .warn { color: #f6bf69 }
+.v10 .link:hover { text-decoration: underline }
+.v10 nav { display: flex; gap: 24px; border-bottom: 1px solid var(--line); overflow: auto; white-space: nowrap }
+.v10 nav button { padding: 6px 3px 12px; color: #a8b8cc; border-bottom: 2px solid transparent; font-size: 14px }
+.v10 nav button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600 }
+.v10 .head { padding: 14px 18px; border-bottom: 1px solid var(--line); font-size: 12px }
+.v10 .seg { display: flex; flex-wrap: wrap; background: #080f1d; border-radius: 7px; padding: 3px; font-size: 13px }
+.v10 .seg button { padding: 4px 11px; border-radius: 5px }
+.v10 .seg button[aria-pressed=true] { color: #e1edfc; background: #263953 }
+.v10 .account { background: #0e1d2d; padding: 13px 18px; font-size: 13px }
+.v10 .account b { color: var(--accent); margin-right: 4px }
+.v10 .account strong { padding-left: 4px }
+.v10 .scroll { overflow: auto; scrollbar-color: #3a4d67 #0f172a }
+.v10 table { width: 100%; font-size: 13px; text-align: right; white-space: nowrap; color: #dce7f5 }
+.v10 th, .v10 td { padding: 10px 12px; border-bottom: 1px solid #202e41 }
+.v10 th { font-size: 12px; font-weight: 500; color: #9caec7; background: #111e31; position: sticky; top: 0 }
+.v10 th:first-child, .v10 td:first-child { padding-left: 18px; text-align: left }
+.v10 td:first-child { position: sticky; left: 0; background: var(--card) }
+.v10 th:first-child { z-index: 1; left: 0 }
+.v10 tr:hover td { background: #16253b }
+.v10 .explain { min-width: 138px; white-space: normal; text-align: left; font-size: 12px; color: #afc0d6; padding-right: 16px }
+.v10 .ticket .explain { width: 24%; min-width: 214px }
+.v10 .arrow { color: #64748b; padding: 0 4px }
+.v10 small { display: block; font-size: 11px; color: var(--mute); margin-top: 1px }
+.v10 .pill { padding: 3px 9px; border-radius: 4px; font-size: 12px; background: #202d41; color: #b4c2d5 }
+.v10 .HOLD { background: #143556; color: #91c5ff }
+.v10 .BUY { background: #4c2335; color: #ff93a4 }
+.v10 .SELL { background: #133f35; color: #6ee7b7 }
+.v10 .CHECK { background: #42321a; color: #ffce8a }
+.v10 .notes, .v10 .plot, .v10 form, .v10 .notice { padding: 12px 18px; line-height: 1.9; font-size: 12px }
+.v10 .event { display: inline-block; color: #dec08b; margin-right: 24px }
+.v10 .notice { background: #30261b; color: #ffd79a; border-radius: 7px }
+.v10 .exports { margin: 0 0 14px }
+.v10 .ledger { max-height: 68vh }
+.v10 .prose { font-size: 14px; color: #b4c3d8; padding: 4px 22px 24px }
+.v10 .prose h2 { margin: 15px 0 6px }
+.v10 .prose p { margin: 6px 0 }
+.v10 .legend { margin-top: 8px }
+.v10 form .v-row { align-items: flex-end; margin: 0 0 10px }
+.v10 input, .v10 select { border: 1px solid #3a4c63; border-radius: 5px; color: #eee; background: #0b1320; padding: 6px 9px }
+.v10 input { display: block; width: 122px }
+.v10 footer { text-align: center; font-size: 12px; margin-top: 20px }
+@media (max-width: 1200px) {
+  .v10 .kpis { grid-template-columns: repeat(3, 1fr) }
+  .v10 .kpis>div { padding: 10px 12px }
+  .v10 .kpis b { margin: 0 }
+  .v10 .right { margin-left: 0 }
+}
+@media (max-width: 640px) {
+  .v10 .kpis { grid-template-columns: repeat(2, 1fr); gap: 7px }
+  .v10 .v-row { gap: 7px 12px }
+  .v10 header { font-size: 12px }
+  .v10 nav { gap: 14px }
+  .v10 nav button { font-size: 13px }
+  .v10 .plot, .v10 .head, .v10 .notes, .v10 .account { padding: 12px }
+  .v10 .seg button { padding: 5px 8px }
+  .v10 td, .v10 th { padding: 9px }
+  .v10 td:first-child, .v10 th:first-child { padding-left: 10px }
+
+  .v10 .ticket table, .v10 .ticket tbody { display: block }
+  .v10 .ticket thead { display: none }
+  .v10 .ticket tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; border-bottom: 1px solid var(--line) }
+  .v10 .ticket td { text-align: left; border: none; padding: 4px; position: static; white-space: normal }
+  .v10 .ticket td[data-label]::before { content: attr(data-label); display: block; color: var(--mute); font-size: 11px }
+  .v10 .ticket td:first-child { font-size: 15px }
+  .v10 .ticket td:nth-child(3) { grid-area: 1/2; text-align: right }
+  .v10 .ticket small { display: inline; margin-left: 5px }
+  .v10 .ticket .explain { grid-column: span 2; width: auto }
+  .v10 .ticket .explain small { display: block; margin-left: 0 }
+}
+.v10 .accounts { border-color: #2d4059 }
+.v10 .accounts .head { border: none }
+.v10 .accounts .caption, .v10 .setup { border-top: 1px solid var(--line) }
+.v10 .caption { padding: 9px 18px; color: #9bb9d9; font-size: 12px; background: #101e32 }
+.v10 .interval { margin: 4px 0 13px; font-size: 13px }
+.v10 .setup input { width: 158px; color-scheme: dark }
+.v10 .setup .restore { display: inline-block; cursor: pointer; margin-top: 6px }
+.v10 .setup .restore input { display: none }
+.v10 .accounts select { max-width: 100% }
+.v10 .personal b { font-size: clamp(16px, 1.25vw, 24px); overflow-wrap: anywhere }
+.v10 .reconcile { border: 1px solid #6d5230 }
+.v10 .reconcile h2 { color: #ffcb8c }
+.v10 .reconcile fieldset { margin: 12px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; background: #0b1422 }
+.v10 .reconcile input:disabled { opacity: .4 }
+.v10 .reconcile .miss { display: flex; gap: 6px; align-items: center; min-height: 36px }
+.v10 .reconcile input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent) }
+.v10 .execution { padding: 13px 16px; margin: 12px 16px; font-size: 13px; border-left: 3px solid #51d0c0; background: #112437; line-height: 1.85; color: #b7cbe5 }
+.v10 .execution strong { font-size: 14px }
+.v10 .why { min-width: 180px; max-width: 400px; white-space: normal; line-height: 1.65 }
+.v10 .why summary { color: #93c5fd; cursor: pointer }
+.v10 .why[open] { min-width: min(325px, 60vw) }
+.v10 .why p { padding-top: 8px }
+.v10 .why b { display: block }
+@media(max-width: 640px) {
+  .v10 .reconcile input { width: 110px }
+  .v10 .interval { font-size: 12px }
+  .v10 .setup input { width: 145px }
+  .v10 .execution { margin: 10px; padding: 10px }
+  .v10 .kpis>div { overflow-wrap: anywhere }
+}

@@ -21,6 +21,7 @@ from bottom.api import router as bottom_router
 from grid.api import router as grid_router
 from mabuy.api import router as mabuy_router
 from portfolio.api import router as portfolio_router
+from portfolio.v10.api import router as v10_router
 from quad.api import router as quad_router
 from resonance.api import router as resonance_router
 from supply.api import router as supply_router
@@ -53,6 +54,7 @@ for router in (
     resonance_router,
     data_router,
     portfolio_router,
+    v10_router,
     supply_router,
     value_router,
     bottom_router,

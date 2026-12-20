@@ -1,7 +1,8 @@
 """按 ETF 代码分派各专属策略, 统一生成买卖点。
 
-双槽位架构:
+三槽位架构:
   STABLE 槽位 — 正式版(生产使用, 所有 ETF 都有)
+  BAND   槽位 — 独立波段实验
   BETA   槽位 — 调试版(仅手动注册的 ETF 有; 候选升级, 必须回测优于正式版
                才值得发布, 否则连 Beta 都无存在价值)
 
@@ -32,7 +33,7 @@ from base.analysis.strategy.zz import ZZ_CODE, run_zz_strategy
 from base.analysis.strategy.zz500_v2 import ZZ500_CODE, run_zz500_strategy_v2
 from base.analysis.strategy.zz_beta import run_zz_beta_strategy
 
-# ---- 通用多指标共振(510300 等无专属策略的 ETF) ----
+# ---- 通用多指标共振(无专属策略的 ETF) ----
 SELL_PP = 80  # 卖出: 价格位置阈值
 SELL_MP = 90  # 卖出: 融资余额分位阈值
 MIN_HOLD = 10  # 卖出: 最短持有天数
@@ -49,74 +50,66 @@ BUY_PP_PANIC = 15  # 买入: 恐慌吸筹路径 pp 上限
 # 3-23买@4.430→4-29卖@4.821 +8.8%)
 
 
+VOLUME_COEFFICIENT = 0.55  # 保持原规则，量比越高需要越多次出货确认
+MIN_DISTRIBUTIONS = 2
+
+
+def _buy_reason(row: dict, cold: bool) -> str:
+    pp = row.get("price_position")
+    if pp is None or row.get("trade_direction") != "ACCUMULATE":
+        return ""
+    if pp <= BUY_PP_MAX and (row.get("share_prob") or 0) >= SHARE_PROB_MIN:
+        return "价格低位+份额净申购+吸筹"
+    if pp <= BUY_PP_MAX and cold:
+        return "价格低位+吸筹+成交额极冷"
+    if pp <= BUY_PP_EXTREME and (row.get("composite_prob") or 0) > CP_HIGH_MIN:
+        return "价格极低位+吸筹+概率>50%"
+    return "恐慌吸筹: 极低位+吸筹信号" if pp <= BUY_PP_PANIC else ""
+
+
+def _sell_threshold(rows: list[dict], i: int) -> int:
+    prev = [r.get("volume") or 0 for r in rows[max(0, i - VOL_LOOKBACK) : i]]
+    avg = sum(prev) / len(prev) if prev else 1
+    ratio = (rows[i].get("volume") or 0) / avg if avg > 0 else 1.0
+    return max(MIN_DISTRIBUTIONS, math.ceil(MIN_DISTRIBUTIONS + ratio * VOLUME_COEFFICIENT))
+
+
 def _run_default(rows: list[dict], t_pct: dict, m_pct: dict) -> dict:
-    """通用多指标共振买卖点(页面 /trades 默认分支原逻辑)。"""
+    """保留原共振买卖规则。当前出货日即使分位缺失也可能达到此前累计次数。"""
     code = rows[0].get("code", "") if rows else ""
     trades = []
-    position = 0.0
-    hold_days = 0
-    sell_threshold = 1
-    dist_count = 0
-
+    holding = False
+    hold_days = dist_count = 0
+    threshold = 1
     for i, row in enumerate(rows):
         d = row["date"]
-        if d not in t_pct and d not in m_pct:
-            continue
         close = row.get("close_price")
-        if close is None:
+        if (d not in t_pct and d not in m_pct) or close is None:
+            continue
+        if not holding:
+            tp = t_pct.get(d, {}).get("percentile")
+            cold = tp is not None and tp <= TP_COLD_MAX
+            reason = _buy_reason(row, cold) if d >= TRADE_START else ""
+            if reason:
+                holding = True
+                hold_days = dist_count = 0
+                threshold = 1 if cold else _sell_threshold(rows, i)
+                trades.append({"date": d, "action": "BUY", "price": close, "reason": reason})
+            continue
+
+        hold_days += 1
+        if row.get("trade_direction") != "DISTRIBUTE":
             continue
         pp = row.get("price_position")
-        td = row.get("trade_direction")
-        sp = row.get("share_prob")
-        cp = row.get("composite_prob")
-        tp = t_pct.get(d, {}).get("percentile")
         mp = m_pct.get(d, {}).get("percentile")
-
-        action = None
-        reason = ""
-
-        if position == 0 and d >= TRADE_START:
-            pp_green = pp is not None and pp <= BUY_PP_MAX
-            pp_extreme = pp is not None and pp <= BUY_PP_EXTREME
-            td_green = td == "ACCUMULATE"
-            sp_green = sp is not None and sp >= SHARE_PROB_MIN
-            tp_cold = tp is not None and tp <= TP_COLD_MAX
-            cp_high = cp is not None and cp > CP_HIGH_MIN
-            if pp_green and sp_green and td_green:
-                action, reason = "BUY", "价格低位+份额净申购+吸筹"
-            elif pp_green and td_green and tp_cold:
-                action, reason = "BUY", "价格低位+吸筹+成交额极冷"
-            elif pp_extreme and td_green and cp_high:
-                action, reason = "BUY", "价格极低位+吸筹+概率>50%"
-            elif pp is not None and pp <= BUY_PP_PANIC and td_green:
-                action, reason = "BUY", "恐慌吸筹: 极低位+吸筹信号"
-
-        if position == 1:
-            hold_days += 1
-            if td == "DISTRIBUTE" and pp is not None and pp >= SELL_PP and mp is not None and mp >= SELL_MP:
-                dist_count += 1
-
-            if hold_days >= MIN_HOLD and td == "DISTRIBUTE" and dist_count >= sell_threshold:
-                reason = f"出货共振(第{dist_count}/{sell_threshold}次出货确认)+价格{pp:.0f}%+融资{mp:.0f}%分位"
-                action = "SELL"
-
-        if action == "BUY":
-            position = 1.0
-            hold_days = 0
-            dist_count = 0
-            vol = row.get("volume") or 0
-            prev_vols = [rows[j].get("volume") or 0 for j in range(max(0, i - VOL_LOOKBACK), i)]
-            avg_vol = sum(prev_vols) / len(prev_vols) if prev_vols else 1
-            ratio = vol / avg_vol if avg_vol > 0 else 1.0
-            if tp_cold:
-                sell_threshold = 1
-            else:
-                sell_threshold = max(2, math.ceil(2 + ratio * 0.55))
-            trades.append({"date": d, "action": action, "price": close, "reason": reason})
-        elif action == "SELL":
-            position = 0.0
-            trades.append({"date": d, "action": action, "price": close, "reason": reason})
-
+        if pp is not None and pp >= SELL_PP and mp is not None and mp >= SELL_MP:
+            dist_count += 1
+        if hold_days >= MIN_HOLD and dist_count >= threshold:
+            price_rank = f"{pp:.0f}%" if pp is not None else "缺失"
+            margin_rank = f"{mp:.0f}%" if mp is not None else "缺失"
+            reason = f"出货共振(第{dist_count}/{threshold}次出货确认)+价格{price_rank}+融资{margin_rank}分位"
+            trades.append({"date": d, "action": "SELL", "price": close, "reason": reason})
+            holding = False
     return {"code": code, "trades": trades}
 
 
@@ -133,12 +126,12 @@ def _inject_percentile(rows: list[dict], t_pct: dict, m_pct: dict) -> list[dict]
 
 # ---- 正式版槽位(生产使用): 每只 ETF 的生产算法 ----
 # 未显式注册的 ETF 走 _run_default 通用多指标共振
-# 分位注入型策略用 _inject_closure 包装, 避免 lambda 闭包 t_pct 的引用 bug
+# 仅在 compute_trades 注入一次分位，注册函数不再包装，以免空字典覆盖已有值。
 STABLE_STRATEGIES: dict[str, Callable[..., dict]] = {
     KC_CODE: run_kc_strategy,
     # 中证1000 正式版 = zz.py 右侧量价记忆(2021 起全历史 + 验证期 + 缩量深底 + 热度顶, 2026-08-16 升级)
     ZZ_CODE: run_zz_strategy,
-    DIV_CODE: lambda rows, tp=None, mp=None: run_div_strategy(_inject_percentile(rows, tp or {}, mp or {})),
+    DIV_CODE: run_div_strategy,
     SH50_CODE: run_sh50_strategy,
     SC50_CODE: run_sc50_strategy,
     # 科创50 正式版 = kc50.py 独立买卖点(不复用科创综指; 2020-12 起 +628.2%
@@ -223,12 +216,9 @@ def compute_trades(
         return fn(_inject_percentile(rows, t_pct, m_pct))
     # a500 需要 hs300_rows
     if code == A500_CODE:
-        return fn(rows, hs300_rows)
+        return fn(rows, _inject_percentile(hs300_rows or [], t_pct, m_pct))
     # chip 复用 588000 买卖点: 参考端要带 _tp 分位注入(kc50 的 P7 线上极冷底读它)
     if code == CHIP_CODE:
         ref = run_kc50_strategy(_inject_percentile(kc50_rows or [], t_pct, m_pct))
         return run_chip_strategy(rows, ref["trades"])
-    # hs300 stable 是 lambda 包装(收 tp/mp 转 _run_default)
-    if code == HS300_CODE and version == "stable":
-        return fn(rows, t_pct, m_pct)
     return fn(rows)

@@ -1,0 +1,36 @@
+import type { V10Overview } from '../../api/types'
+import { side } from './format'
+
+const cell = (v: string | number | undefined) => {
+  if (v == null) return ''
+  if (typeof v === 'number') return String(v)
+  const safe = /^[\s=+@-]/.test(v) ? "'" + v : v
+  return '"' + safe.replace(/"/g, '""') + '"'
+}
+
+function download(name: string, rows: (string | number | undefined)[][]) {
+  const csv = rows.map(row => row.map(cell).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name + '.csv'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function exportDays(data: V10Overview) {
+  const codes = Object.keys(data.names)
+  download((data.mode === 'confirmed' ? 'V10-个人日账本-' : 'V10-模拟日账本-') + data.plan.asof, [
+    ['日期', '资产元', '可用元', '应收元', '净值', '累计收益%', '回撤%', '总仓位%', ...codes.map(c => c + '份数')],
+    ...data.daily.map(d => [d.date, d.value, d.cash, d.receivable, d.nav, (d.nav - 1) * 100, d.drawdown,
+      d.exposure * 100, ...codes.map(c => d.units[c] ?? 0)]),
+  ])
+}
+
+export function exportOrders(data: V10Overview) {
+  download((data.mode === 'confirmed' ? 'V10-个人回单-' : 'V10-模拟委托-') + data.plan.asof, [
+    ['执行日期', '代码', '标的', '方向', '信号日期', '排单日', '保护价', '委托份数', '成交份数', '成交价', '状态', '费用元', '成交后现金元', '原因', '触发依据', '排单计算', '执行结果'],
+    ...data.orders.map(t => [t.date, t.code, data.names[t.code], side[t.action], t.signal, t.quote, t.limit || undefined,
+      t.ordered ?? t.quantity, t.price ? t.quantity : 0, t.price, t.price ? '成交' : '未成交', t.fee, t.cash, t.reason, ...t.details]),
+  ])
+}

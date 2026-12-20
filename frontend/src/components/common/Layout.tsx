@@ -14,7 +14,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/quad', label: '四标的·估值趋势' },
       { to: '/value', label: '价值回归·个股' },
-      { to: '/bottom', label: '寻底·300vs二级债' },
+      { to: '/v10', label: '五基金策略 · V10' },
       { to: '/grid', label: '网格·日K工作台' },
     ],
   },

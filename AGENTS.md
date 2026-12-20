@@ -233,6 +233,20 @@ npm run build   # tsc && vite build
 - 科创芯片 `588200`：stable=`chip.py` 复用 588000 买卖点日期（2022-12 起 +726.2% vs 买入持有 +177.3%，588200↔588000 日收益 beta 1.18/相关 0.957）；自身不产信号，需调用方注入 `kc50_rows`；无 beta。
 - 其余仅 stable：`div`(515080)、`sh50`(510050)、`sc50`(159780)、`zz500_v2`(510500)、`a500`(159352，复用 510300 买卖点)。
 
+### 分位传递和离线验算
+
+- 路由只向实际产出信号的行情注入一次成交额和融资分位。515080 直接读取注入后的行情，159352 和 588200 分别使用 510300 和 588000 的带分位参考行情，按目标价格映射，缺价不补造交易。
+- 离线研究使用 [冻结回放说明](docs/strategy_research.md) 和 `scripts/strategy_research/run.py`。其中双周期突破与波动率仓位仅作实验，不接入正式版或 Beta。录入新快照需同步记录行情来源、权益事件、覆盖缺口与 SHA-256。
+- [ETF-D30-v1](docs/etf_d30.md) 是独立的组合研究版本，使用 `scripts/strategy_research/champion.py` 回放，`optimize.py` 执行截断筛选与复核。禁止把复核期表现反馈到同一版本的选择过程。主假设将份额和融资数据滞后一个交易日。
+- [ETF 限持研究](docs/etf_focus.md) 使用 long-v4 双源快照。逐只、滚动与限持对照走 `scripts/strategy_research/focus.py`，固定三只复核走 `shortlist.py`。共用资金引擎位于 `portfolio/analysis/focus/`，按前收盘预留整手买单资金，不在同一开盘复用卖款。保持离线，未接入页面。
+- [三只 ETF 十年分阶段研究](docs/etf_decade.md) 用 `scripts/strategy_research/decade.py` 和三只独立快照 `decade-v5.json.gz` 离线重放。窗口从 2016-12-15 开始，共同期从 2022-01-04 开始。保留份额缺失、上市前空仓、跨年持仓和申赎延迟检验，分开输出训练筛选、事后对照与逐年重选，不接入生产。
+- [三只 ETF 持仓结构与成立日起算](docs/etf_structure.md) 在离线包运行 `scripts/strategy_research/lookthrough.py . replay.json`。输入为 `decade-v5.json.gz`、`facts-v6.json.gz` 和 `long-v4.json.gz`，合同生效日至上市前留现金，季报只可在公告次日起使用。半年持仓重合度与事后外推结果不用于交易。
+- [三只 ETF 独立预热与连续账户](docs/etf_continuous.md) 使用 `scripts/strategy_research/continuous_account.py . replay.json`、`decade-v5.json.gz` 和 `long-v4.json.gz`。从最早可运行日持续记账。旧起点只用于归档复现，重启现金只作对照。分单、科创短周期和空仓补位均为离线实验。
+- [份额时效、续单和闲钱融出研究](docs/etf_resilience.md) 运行 `scripts/strategy_research/resilience.py . replay.json`，使用 `decade-v5.json.gz` 和 `repo-v8.json.gz`。原信号日期、信息到齐日和成交日分离，回购本金、费用与已交收利息单独核对。仅限离线，不假设实际券商能在次日开盘前解冻。
+- [境内场内基金跨资产研究](docs/etf_domestic.md) 在离线包运行 `scripts/strategy_research/domestic.py . replay.json`，使用 `decade-v5.json.gz`、`domestic-v9.json.gz`。只模拟上交所人民币基金，闲钱不计息，跨境基金单列。主对照与事后剔除黄金大单、波动缓冲实验分离，不接入正式版或 Beta。 `scripts/strategy_research/share_evidence.py observations` 离线查看有时间戳的上交所份额证据，显式采样才会先查库再拉取，禁止把首次观测倒填到经济日。
+- [境内五基金最终候选](docs/etf_final.md) 在离线包用 `python -B -X utf8 scripts/strategy_research/final_portfolio.py . replay.json`。沿用第九轮两份快照，2024 年末截断筛选 72 组后锁定，再用完整连续账户检验。连续账本上浮限价默认仍为 5%，其他档只作压力测试。不得把后段诊断用于同轮重选，未接入正式版或 Beta。
+- [五基金策略 V10 工作台](docs/v10_workbench.md) 在个股策略中替换原寻底入口。前端 `/v10`，旧 `/bottom` 跳转，新归档地址 `/bottom/archive`。共用锁定研究引擎，在 `backend/portfolio/v10/` 校验并回放冻结输入与追加日记录，只对次日开盘前完整数据生成模拟委托和个人试算。历史账本初始 100 万元。跟投账户独立纯现金起算，保留策略日历。跟投页可见时按需补缺，配置和回单由浏览器本机保存，POST 重放不落库。模拟与确认回单两账分离，禁止以模拟替代缺失回单。无券商连接，不更改单只 ETF 正式版或 Beta。
+
 ### 波段遗漏审计
 
 策略设计后必须审计每轮持仓期内的"可交易波段"（顶→底回撤 ≥8% 且底→反弹 ≥8%）：若存在遗漏波段，判断是"信号缺失"（如温和顶无 DISTRIBUTE）还是"持有哲学"（趋势持有故意不做波段）。信号缺失才考虑加规则，且必须用真实案例验证不甩飞牛市主升（2024-06-26 +26.1% 类长牛）。
