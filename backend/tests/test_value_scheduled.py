@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import value.fetch as vf
-from value.backtest import run_backtest
-
 from tests.test_value_backtest import DATES, dip_closes, kline_from, pe_const, snap
-
+from value.backtest import run_backtest
 
 # ---------------------------------------------------------------- 季度重建门
 
@@ -18,7 +16,7 @@ def test_quarterly_rebuild_skips_non_quarter_month(monkeypatch):
 
 
 def test_quarterly_rebuild_skips_when_no_data(monkeypatch):
-    monkeypatch.setattr(vf.store, "latest_kline_dates", lambda: {})
+    monkeypatch.setattr(vf.store, "latest_kline_dates", dict)
     out = vf.task_value_quarterly_rebuild()
     assert out["skipped"]
 
@@ -35,7 +33,7 @@ def test_quarterly_rebuild_skips_non_first_trading_day(monkeypatch):
 
 def test_freshness_guard_fresh_skips(monkeypatch):
     monkeypatch.setattr(vf.store, "latest_kline_dates", lambda: {"600000": "2026-09-01"})
-    monkeypatch.setattr(vf.store, "codes_missing_adj", lambda: [])
+    monkeypatch.setattr(vf.store, "codes_missing_adj", list)
     monkeypatch.setattr(vf, "_existing_codes", lambda: ["600000"])
     monkeypatch.setattr("base.store.calendar_repo.get_trade_days", lambda end=None: ["2026-09-01"])
     out = vf.task_value_freshness_guard()
@@ -44,11 +42,9 @@ def test_freshness_guard_fresh_skips(monkeypatch):
 
 def test_freshness_guard_stale_catches_up(monkeypatch):
     monkeypatch.setattr(vf.store, "latest_kline_dates", lambda: {"600000": "2026-08-28"})
-    monkeypatch.setattr(vf.store, "codes_missing_adj", lambda: [])
+    monkeypatch.setattr(vf.store, "codes_missing_adj", list)
     monkeypatch.setattr(vf, "_existing_codes", lambda: ["600000"])
-    monkeypatch.setattr(
-        "base.store.calendar_repo.get_trade_days", lambda end=None: ["2026-08-28", "2026-08-31"]
-    )
+    monkeypatch.setattr("base.store.calendar_repo.get_trade_days", lambda end=None: ["2026-08-28", "2026-08-31"])
     called = {}
 
     def fake_update():
@@ -70,7 +66,15 @@ def test_freshness_guard_prioritizes_dual_price_migration(monkeypatch):
     ran = {}
     import base.scheduler.job_registry as jr
 
-    monkeypatch.setitem(jr.JOB_FNS, "value_upgrade_kline", lambda p: ran.setdefault("x", 1) and {"todo": 2, "upgraded": 2, "failed": 0} or {"todo": 2, "upgraded": 2, "failed": 0})
+    monkeypatch.setitem(
+        jr.JOB_FNS,
+        "value_upgrade_kline",
+        lambda p: (
+            ran.setdefault("x", 1)
+            and {"todo": 2, "upgraded": 2, "failed": 0}
+            or {"todo": 2, "upgraded": 2, "failed": 0}
+        ),
+    )
     out = vf.task_value_freshness_guard()
     assert out["fresh"] is False and out["migrating"] == 2 and ran
     st = job_manager.get(out["job_id"])
@@ -101,8 +105,12 @@ def test_single_stock_full_position_round_trip():
     closes[151] = 1.00  # 回落卖
     opens = {121: 0.90}
     res = run_backtest(
-        DATES, {"A": kline_from(closes, opens)}, {"A": snap("A")}, pe_const(["A"]),
-        idle_yield_pct=0.0, slot_divisor=1,
+        DATES,
+        {"A": kline_from(closes, opens)},
+        {"A": snap("A")},
+        pe_const(["A"]),
+        idle_yield_pct=0.0,
+        slot_divisor=1,
     )
     buys = [t for t in res["trade_log"] if t["action"] == "BUY"]
     sells = [t for t in res["trade_log"] if t["action"] == "SELL"]

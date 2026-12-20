@@ -17,7 +17,7 @@ export default function ValueIndicatorsChart({
   range: { start?: string; end?: string }
   height?: number
 }) {
-  const chartRef = useRef<any>(null)
+  const chartRef = useRef<ReactECharts>(null)
   const dates = ind.dates
 
   const option = useMemo(() => {
@@ -130,7 +130,7 @@ export default function ValueIndicatorsChart({
     inst.dispatchAction({ type: 'dataZoom', start: pct(range.start), end: pct(range.end, true) }, { silent: true })
   }, [range.start, range.end, dates])
 
-  const onChartReady = (inst: any) => {
+  const onChartReady = (inst: echarts.EChartsType) => {
     inst.group = group
     echarts.connect(group)
   }

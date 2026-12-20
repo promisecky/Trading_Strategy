@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from _tmp_ma250_backtest import Cfg, Result, load_canon, run, self_test
-from _tmp_ma250_exp import MAIN, LIVE, bh_row, header, name_of, row, sec
+from _tmp_ma250_exp import LIVE, MAIN, bh_row, header, name_of, row, sec
 
 CANON = load_canon()
 VARIANTS = [
@@ -42,7 +42,9 @@ def outlier_dependence() -> None:
     bars = bars_of(MAIN)
     yrs_all = None
     print(f"\n  标的 {MAIN} {name_of(MAIN)} (全进全出、零现金利息下: 期末净值 ≡ 逐笔净收益连乘积, 已通过引擎自检)")
-    print(f"  {'卖点':<22}{'笔数':>5}{'完整年化':>10}{'去最好1笔':>11}{'去最好2笔':>11}{'去最好3笔':>11}{'最好单笔':>10}{'前3笔贡献':>11}")
+    print(
+        f"  {'卖点':<22}{'笔数':>5}{'完整年化':>10}{'去最好1笔':>11}{'去最好2笔':>11}{'去最好3笔':>11}{'最好单笔':>10}{'前3笔贡献':>11}"
+    )
     for lab, cfg in VARIANTS:
         r = run(MAIN, bars, replace(cfg, cost=0.0003, cash_rate=0.0))
         g = sorted(net_gross(r), reverse=True)
@@ -60,9 +62,11 @@ def outlier_dependence() -> None:
         top3 = 1.0
         for x in g[:3]:
             top3 *= 1 + x
-        print(f"  {lab:<22}{len(g):>5}{(full ** (1 / yrs) - 1) * 100:>9.2f}%"
-              f"{rows[0] * 100:>10.2f}%{rows[1] * 100:>10.2f}%{rows[2] * 100:>10.2f}%"
-              f"{g[0] * 100:>9.1f}%{(top3 - 1) * 100:>10.1f}%")
+        print(
+            f"  {lab:<22}{len(g):>5}{(full ** (1 / yrs) - 1) * 100:>9.2f}%"
+            f"{rows[0] * 100:>10.2f}%{rows[1] * 100:>10.2f}%{rows[2] * 100:>10.2f}%"
+            f"{g[0] * 100:>9.1f}%{(top3 - 1) * 100:>10.1f}%"
+        )
     bh = run(MAIN, bars, Cfg(exit_rule="never", cost=0.0003)).metrics()
     print(f"\n  对照: 买入持有年化 {bh['bh_cagr'] * 100:+.2f}% ({bh['window']}, {yrs_all:.1f}年)")
     print("  解读: 若'去最好1~3笔'后年化大幅塌陷甚至转负, 说明收益由极少数行情贡献, 不具备可重复性。")
@@ -112,9 +116,11 @@ def core_plus_tactical() -> None:
         print(bh_row(base))
         print("-" * 104)
         for cw in (0.0, 0.3, 0.5, 0.7, 1.0):
-            for lab, cfg in [("永不卖(战术仓也不卖)", Cfg(exit_rule="never")),
-                             ("对称回穿MA250", Cfg(exit_rule="ma_cross_up", exit_ma=250)),
-                             ("止盈+10%+硬止损-20%", Cfg(exit_rule="target", target=0.10, hard_stop=0.20))]:
+            for lab, cfg in [
+                ("永不卖(战术仓也不卖)", Cfg(exit_rule="never")),
+                ("对称回穿MA250", Cfg(exit_rule="ma_cross_up", exit_ma=250)),
+                ("止盈+10%+硬止损-20%", Cfg(exit_rule="target", target=0.10, hard_stop=0.20)),
+            ]:
                 m = run(tag, bars, replace(cfg, cost=0.0003, core_weight=cw)).metrics()
                 print(row(f"底仓{cw * 100:.0f}% + {lab}", m))
             print()
@@ -133,14 +139,16 @@ def recent_window() -> None:
         for lab, cfg in VARIANTS:
             m = run(tag, bars, replace(cfg, cost=0.0003, start="2021-12-01", end="2026-10-23")).metrics()
             print(row(lab, m))
-        m = run(tag, bars, Cfg(mirror=True, exit_rule="ma_cross_down", exit_ma=250, cost=0.0003,
-                              start="2021-12-01", end="2026-10-23")).metrics()
+        m = run(
+            tag,
+            bars,
+            Cfg(mirror=True, exit_rule="ma_cross_down", exit_ma=250, cost=0.0003, start="2021-12-01", end="2026-10-23"),
+        ).metrics()
         print(row("【对照】镜像顺势年线择时", m))
 
 
 def bh_metrics_local(r: Result) -> dict:
-    tmp = Result(cfg=r.cfg, tag=r.tag, equity=list(r.bh_curve), dates=list(r.bh_dates),
-                 in_pos=[True] * len(r.bh_curve))
+    tmp = Result(cfg=r.cfg, tag=r.tag, equity=list(r.bh_curve), dates=list(r.bh_dates), in_pos=[True] * len(r.bh_curve))
     return tmp.metrics()
 
 
@@ -149,8 +157,10 @@ def main() -> None:
     print("第三轮: 账务自校验 / 异常值依赖 / 分年度归因 / 核心底仓+战术加仓")
     print("=" * 104)
     errs = self_test()
-    print(f"引擎自检(含账务恒等式、core=100%等价买持、防前视截断、T+1、intraday价位合法): "
-          f"{'全部通过 ✓' if not errs else '失败 ' + str(errs)}")
+    print(
+        f"引擎自检(含账务恒等式、core=100%等价买持、防前视截断、T+1、intraday价位合法): "
+        f"{'全部通过 ✓' if not errs else '失败 ' + str(errs)}"
+    )
     outlier_dependence()
     yearly_attribution()
     core_plus_tactical()

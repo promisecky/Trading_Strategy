@@ -18,6 +18,7 @@ entry, 常驻约 124MB(dict 槽 + 每个 float 对象)。与 kline 同属 1.6G �
 from __future__ import annotations
 
 import bisect
+import math
 import sys
 from collections.abc import Iterator, Mapping
 
@@ -27,7 +28,7 @@ import numpy as np
 class PeView(Mapping):
     """单只个股 PE(TTM) 时序的紧凑只读视图, 行为等价于 {date: float | None}。"""
 
-    __slots__ = ("_dates", "_arr")
+    __slots__ = ("_arr", "_dates")
 
     def __init__(self, dates: list[str], arr: np.ndarray) -> None:
         self._dates = dates  # 升序 date 字符串(已 intern, 跨股共享同一对象)
@@ -48,7 +49,7 @@ class PeView(Mapping):
         if i >= len(self._dates) or self._dates[i] != date:
             raise KeyError(date)
         v = self._arr[i]
-        return None if v != v else float(v)  # NaN(DB NULL) → None
+        return None if math.isnan(v) else float(v)  # NaN(DB NULL) → None
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._dates)

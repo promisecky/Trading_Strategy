@@ -1,3 +1,4 @@
+import type { ChartPointer, ChartTooltip } from '../../api/types/chart'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactECharts from 'echarts-for-react'
 import * as echarts from 'echarts'
@@ -19,7 +20,7 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
   onSelect?: (start: string, end: string) => void
   height?: number
 }) {
-  const chartRef = useRef<any>(null)
+  const chartRef = useRef<ReactECharts>(null)
   const [ready, setReady] = useState(0)
   const zoomRef = useRef<{ start: number; end: number } | null>(null)  // 记住用户当前的缩放窗口
   const dates = useMemo(() => bars.map(b => b.date), [bars])
@@ -29,11 +30,11 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
     const e = chartRef.current?.getEchartsInstance?.()
     if (!e) return
     const handler = () => {
-      const dz = (e.getOption() as any)?.dataZoom?.[0]
+      const dz = (e.getOption() as { dataZoom?: { start: number; end: number }[] })?.dataZoom?.[0]
       if (dz && typeof dz.start === 'number') zoomRef.current = { start: dz.start, end: dz.end }
     }
     e.on('datazoom', handler)
-    return () => e.off('datazoom', handler)
+    return () => { e.off('datazoom', handler) }
   }, [ready])
 
   // 拖拽框选(仅框选模式): 拖动画预览矩形, 松手取首尾日期; 非框选模式下不挂监听, 拖动照常平移
@@ -44,19 +45,19 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
     const zr = e.getZr()
     let startIdx: number | null = null
     let startX: number | null = null
-    let rect: any = null
+    let rect: InstanceType<typeof echarts.graphic.Rect> | null = null
 
     const idxAt = (x: number): number | null => {
       // 类目轴: 标量 x 直接返回类目索引(数组入参在 5.x 会返回 null, 已验证)
       let v: unknown = null
       try {
-        v = (e as any).convertFromPixel({ xAxisIndex: 0 }, x)
+        v = e.convertFromPixel({ xAxisIndex: 0 }, x)
       } catch {
         v = null
       }
       if (typeof v !== 'number' || !Number.isFinite(v)) {
         try {
-          const arr = (e as any).convertFromPixel({ seriesIndex: 0 }, [x, 0]) as number[] | null
+          const arr = e.convertFromPixel({ seriesIndex: 0 }, [x, 0]) as number[] | null
           v = Array.isArray(arr) ? arr[0] : null
         } catch {
           v = null
@@ -65,35 +66,35 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
       if (typeof v !== 'number' || !Number.isFinite(v)) return null
       return Math.max(0, Math.min(dates.length - 1, Math.round(v)))
     }
-    const inGrid = (y: number) => y > 0 && y < zr.getHeight() - 56 // 排除底部滑块区
+    const inGrid = (y: number) => y > 0 && y < (zr.getHeight() ?? 0) - 56 // 排除底部滑块区
     const clearRect = () => {
       if (rect) { zr.remove(rect); rect = null }
     }
-    const onDown = (ev: any) => {
+    const onDown = (ev: ChartPointer) => {
       if (!inGrid(ev.offsetY)) return
       const i = idxAt(ev.offsetX)
       if (i == null) return
       startIdx = i
       startX = ev.offsetX
     }
-    const onMove = (ev: any) => {
+    const onMove = (ev: ChartPointer) => {
       if (startX == null || startIdx == null || !inGrid(ev.offsetY)) return
       const x0 = Math.min(startX, ev.offsetX)
       const x1 = Math.max(startX, ev.offsetX)
       if (!rect) {
         rect = new echarts.graphic.Rect({
-          shape: { x: x0, y: 0, width: x1 - x0, height: zr.getHeight() },
+          shape: { x: x0, y: 0, width: x1 - x0, height: (zr.getHeight() ?? 0) },
           style: { fill: 'rgba(56,189,248,0.12)', stroke: 'rgba(56,189,248,0.85)', lineWidth: 1 },
           silent: true,
           z: 100,
         })
         zr.add(rect)
       } else {
-        rect.attr({ shape: { x: x0, y: 0, width: x1 - x0, height: zr.getHeight() } })
+        rect.attr({ shape: { x: x0, y: 0, width: x1 - x0, height: (zr.getHeight() ?? 0) } })
       }
       zr.refresh()
     }
-    const finish = (ev: any, commit: boolean) => {
+    const finish = (ev: ChartPointer, commit: boolean) => {
       const s = startIdx
       const sx = startX
       startIdx = null
@@ -107,8 +108,8 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
       const b = Math.max(s, endIdx)
       onSelect?.(dates[a], dates[b])
     }
-    const onUp = (ev: any) => finish(ev, true)
-    const onOut = (ev: any) => finish(ev, false)
+    const onUp = (ev: ChartPointer) => finish(ev, true)
+    const onOut = (ev: ChartPointer) => finish(ev, false)
 
     zr.on('mousedown', onDown)
     zr.on('mousemove', onMove)
@@ -128,7 +129,7 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
     const candles = bars.map(b => [b.open, b.close, b.low, b.high])
     const byDate = new Map(bars.map(b => [b.date, b]))
 
-    const lineMarks: any[] = (lines ?? []).map((px, i) => {
+    const lineMarks = (lines ?? []).map((px, i) => {
       const n = (lines?.length ?? 1) - 1
       const isCenter = i === n / 2
       const isBuy = i < n / 2
@@ -208,9 +209,9 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
         backgroundColor: 'rgba(17,24,39,0.95)',
         borderColor: '#374151',
         textStyle: { color: '#e5e7eb', fontSize: 11 },
-        formatter: (params: any) => {
+        formatter: (params: ChartTooltip) => {
           const list = Array.isArray(params) ? params : [params]
-          const p = list.find((x: any) => x.seriesName === 'K线') ?? list[0]
+          const p = list.find((x) => x.seriesName === 'K线') ?? list[0]
           if (!p) return ''
           const d = dates[p.dataIndex]
           const b = byDate.get(d)
@@ -255,12 +256,12 @@ export default function GridKline({ bars, lines, priceDecimals = 2, selection, t
                 itemStyle: { color: 'rgba(56,189,248,0.10)', borderColor: 'rgba(56,189,248,0.5)', borderWidth: 1 },
                 data: [[{ xAxis: selection.start }, { xAxis: selection.end }]],
               }
-            : undefined,
+            : { data: [] },
           markPoint: { clip: false, data: tradeMarks },
         },
       ],
     }
-  }, [bars, dates, lines, selection?.start, selection?.end, trades, nextBuy, nextSell, stopLine, priceDecimals])
+  }, [bars, dates, lines, selection, trades, nextBuy, nextSell, stopLine, priceDecimals])
 
   // 框选模式切换只增量修改 dataZoom 行为, 不重建 option(不重置缩放)
   useEffect(() => {

@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import replace
-from datetime import date as _d, timedelta
+from datetime import date as _d
+from datetime import timedelta
 
 from _tmp_ma250_backtest import Cfg, load_canon, run
-from _tmp_ma250_exp import LIVE, MAIN, bh_metrics, bh_row, header, name_of, row, sec
+from _tmp_ma250_exp import LIVE, MAIN, bh_metrics, name_of, sec
 
 CANON = load_canon()
 VARIANTS = [
@@ -74,7 +75,9 @@ def start_sensitivity() -> None:
         for s in STARTS:
             warm = (_d.fromisoformat(s) - timedelta(days=400)).isoformat()
             bhs = bh_metrics(run(tag, bars, Cfg(cost=0.0003, start=warm)))["sharpe"]
-            best = max(run(tag, bars, replace(c, cost=0.0003, start=warm)).metrics().get("sharpe", -9) for _, c in VARIANTS)
+            best = max(
+                run(tag, bars, replace(c, cost=0.0003, start=warm)).metrics().get("sharpe", -9) for _, c in VARIANTS
+            )
             line += f"{best:.2f}".rjust(11)
             beat += 1 if best > bhs else 0
         print("  " + line + f"      超过买持的起点数 {beat}/{len(STARTS)}")
@@ -103,12 +106,18 @@ def dca_vs_strategy() -> None:
             if mm and (best_m is None or mm["sharpe"] > best_m["sharpe"]):
                 best_lab, best_m = lab, mm
         print(f"\n  【{tag} {name_of(tag)}】 统一窗口 {m.get('window', '?')} ({m.get('years', 0):.1f}年)")
-        print(f"    买入持有   : 总收益 {m['total_ret'] * 100:+7.1f}%  年化 {m['cagr'] * 100:+6.2f}%  MDD {m['mdd'] * 100:6.1f}%  Sharpe {m['sharpe']:.2f}")
-        print(f"    月定投     : 总投入收益 {d['total_ret'] * 100:+7.1f}% ({d['months']}期)  货币加权年化≈ {d['cagr_approx'] * 100:+6.2f}%")
+        print(
+            f"    买入持有   : 总收益 {m['total_ret'] * 100:+7.1f}%  年化 {m['cagr'] * 100:+6.2f}%  MDD {m['mdd'] * 100:6.1f}%  Sharpe {m['sharpe']:.2f}"
+        )
+        print(
+            f"    月定投     : 总投入收益 {d['total_ret'] * 100:+7.1f}% ({d['months']}期)  货币加权年化≈ {d['cagr_approx'] * 100:+6.2f}%"
+        )
         if best_m:
-            print(f"    最优卖点({best_lab}): 总收益 {best_m['total_ret'] * 100:+7.1f}%  年化 {best_m['cagr'] * 100:+6.2f}%  "
-                  f"MDD {best_m['mdd'] * 100:6.1f}%  Sharpe {best_m['sharpe']:.2f}  仅 {best_m['n_trades']} 笔交易")
-        print(f"    ⚠ 该窗口交易笔数极少, 属样本内择优; 同规则在 21.8 年全历史上的表现见 report.txt/report2.txt")
+            print(
+                f"    最优卖点({best_lab}): 总收益 {best_m['total_ret'] * 100:+7.1f}%  年化 {best_m['cagr'] * 100:+6.2f}%  "
+                f"MDD {best_m['mdd'] * 100:6.1f}%  Sharpe {best_m['sharpe']:.2f}  仅 {best_m['n_trades']} 笔交易"
+            )
+        print("    ⚠ 该窗口交易笔数极少, 属样本内择优; 同规则在 21.8 年全历史上的表现见 report.txt/report2.txt")
 
 
 def main() -> None:

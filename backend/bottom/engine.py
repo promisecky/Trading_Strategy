@@ -182,15 +182,24 @@ def run_portfolio(
             cash *= (bond[i] / bond[i - 1]) if idle == "bond" else (1 + daily_r)
         curve.append((dates[i], equity_at(i)))
     if not curve:
-        empty = {"total_pct": 0.0, "cagr_pct": 0.0, "vol_pct": 0.0, "sharpe": 0.0,
-                 "maxdd_pct": 0.0, "calmar": 0.0, "rounds": 0, "win_pct": 0.0, "open": 0}
+        empty = {
+            "total_pct": 0.0,
+            "cagr_pct": 0.0,
+            "vol_pct": 0.0,
+            "sharpe": 0.0,
+            "maxdd_pct": 0.0,
+            "calmar": 0.0,
+            "rounds": 0,
+            "win_pct": 0.0,
+            "open": 0,
+        }
         return empty, [], []
     final = curve[-1][1]
     yrs = len(curve) / TRADING_DAYS_PER_YEAR
     rets = [curve[k][1] / curve[k - 1][1] - 1 for k in range(1, len(curve))]
     mean = sum(rets) / len(rets)
     var = sum((r - mean) ** 2 for r in rets) / len(rets) if rets else 0.0
-    vol_d = var ** 0.5
+    vol_d = var**0.5
     peak, mdd = curve[0][1], 0.0
     for _, v in curve:
         peak = max(peak, v)
@@ -201,8 +210,8 @@ def run_portfolio(
     metrics = {
         "total_pct": round((final - 1) * 100, 2),
         "cagr_pct": round(cagr, 2),
-        "vol_pct": round(vol_d * (TRADING_DAYS_PER_YEAR ** 0.5) * 100, 2),
-        "sharpe": round((mean - daily_r) / vol_d * (TRADING_DAYS_PER_YEAR ** 0.5), 2) if vol_d > 0 else 0.0,
+        "vol_pct": round(vol_d * (TRADING_DAYS_PER_YEAR**0.5) * 100, 2),
+        "sharpe": round((mean - daily_r) / vol_d * (TRADING_DAYS_PER_YEAR**0.5), 2) if vol_d > 0 else 0.0,
         "maxdd_pct": round(mdd * 100, 2),
         "calmar": round(cagr / abs(mdd * 100), 2) if mdd < 0 else 0.0,
         "rounds": len(closed),
@@ -221,7 +230,7 @@ def bh_metrics(dates: list[str], series: list[float], start: str) -> dict:
     rets = [sub[k] / sub[k - 1] - 1 for k in range(1, len(sub))]
     mean = sum(rets) / len(rets)
     var = sum((r - mean) ** 2 for r in rets) / len(rets) if rets else 0.0
-    vol_d = var ** 0.5
+    vol_d = var**0.5
     peak, mdd = sub[0], 0.0
     for x in sub:
         peak = max(peak, x)
@@ -229,8 +238,8 @@ def bh_metrics(dates: list[str], series: list[float], start: str) -> dict:
     return {
         "total_pct": round((v - 1) * 100, 2),
         "cagr_pct": round((v ** (1 / yrs) - 1) * 100, 2) if yrs > 0 else 0.0,
-        "vol_pct": round(vol_d * (TRADING_DAYS_PER_YEAR ** 0.5) * 100, 2),
-        "sharpe": round(mean / vol_d * (TRADING_DAYS_PER_YEAR ** 0.5), 2) if vol_d > 0 else 0.0,
+        "vol_pct": round(vol_d * (TRADING_DAYS_PER_YEAR**0.5) * 100, 2),
+        "sharpe": round(mean / vol_d * (TRADING_DAYS_PER_YEAR**0.5), 2) if vol_d > 0 else 0.0,
         "maxdd_pct": round(mdd * 100, 2),
         "rounds": 0,
         "win_pct": 0.0,

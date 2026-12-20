@@ -13,9 +13,9 @@ import time
 os.environ["VALUE_NO_PREWARM"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from base.store.database import init_db  # noqa: E402
-from value import adjust, fetch, store  # noqa: E402
-from value.config import IDLE_FUND_CODE  # noqa: E402
+from base.store.database import init_db
+from value import adjust, fetch, store
+from value.config import IDLE_FUND_CODE
 
 init_db()  # value_dividend.split_factor 列迁移
 counts = store.kline_row_counts()
@@ -41,8 +41,14 @@ for i, code in enumerate(codes):
     if rep["n_implied"]:
         review.append((code, rep["k"], rep["n_implied"], rep["implied_dates"]))
     if i % 25 == 0:
-        print(f"[migrate-tr] {i}/{len(codes)} {code} k={rep['k']} table={rep['n_table']} implied={rep['n_implied']}", flush=True)
+        print(
+            f"[migrate-tr] {i}/{len(codes)} {code} k={rep['k']} table={rep['n_table']} implied={rep['n_implied']}",
+            flush=True,
+        )
     time.sleep(fetch.FETCH_SLEEP_SEC)
-print(f"[migrate-tr] done {done}/{len(codes)} div_failed={failed_div} implied_total={implied_total} {time.time()-t0:.0f}s", flush=True)
+print(
+    f"[migrate-tr] done {done}/{len(codes)} div_failed={failed_div} implied_total={implied_total} {time.time() - t0:.0f}s",
+    flush=True,
+)
 for r in review:
     print("   review(表外事件反推, 人工抽检):", r, flush=True)

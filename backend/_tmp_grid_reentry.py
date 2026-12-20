@@ -1,4 +1,3 @@
-# mypy: ignore-imports
 """止损后再入场对照实验(一次性研究脚本): 止损清仓后是"永久离场"还是"重回下沿线再进场"?
 
 现状: 跌破下沿线 5% 止损后回放即结束(资本闲置到区间末), 好处是不二次挨打,
@@ -16,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from grid import engine, sources, store  # noqa: E402
+from grid import engine, sources, store
 
 CODES = ["603009", "002415", "600519", "000001", "510300", "159915", "510500", "512100", "601398"]
 PRICE_WIN, REPLAY_WIN, STEP = 250, 250, 125
@@ -26,9 +25,18 @@ CAP = 100_000.0
 def load(code: str):
     meta = sources.ensure_loaded(code)
     rows = store.get_kline(code)
-    bars = [engine.Bar(date=r["date"], open=r["open"], high=r["high"], low=r["low"],
-                       close=r["close"], prev_close=r["prev_close"], adj_factor=r["adj_factor"] or 1.0)
-            for r in rows]
+    bars = [
+        engine.Bar(
+            date=r["date"],
+            open=r["open"],
+            high=r["high"],
+            low=r["low"],
+            close=r["close"],
+            prev_close=r["prev_close"],
+            adj_factor=r["adj_factor"] or 1.0,
+        )
+        for r in rows
+    ]
     return meta, bars
 
 
@@ -55,18 +63,24 @@ def replay_chain(play, grid, qty, fees, stop_pct=0.05):
         if start is None or len(rest) - start < 30:
             break
         sub = rest[start:]
-        r2 = engine.replay(sub, grid, qty, equity, fees, entry_gate=False,
-                           stop_mode="line", stop_pct=stop_pct)
+        r2 = engine.replay(sub, grid, qty, equity, fees, entry_gate=False, stop_mode="line", stop_pct=stop_pct)
         if not r2.get("ok"):
             break
         reentries += 1
         stops += 1 if r2.get("stop_triggered") else 0
-        equity *= (1 + r2["metrics"]["net_pct"])
+        equity *= 1 + r2["metrics"]["net_pct"]
         peak = max(peak, equity)
         worst_dd = max(worst_dd, max((peak - e["equity"]) / peak for e in r2["equity"]))
         tail = r2
-    return {"net_a": net_a, "dd_a": dd_a, "net_b": equity / CAP - 1, "dd_b": worst_dd,
-            "stops": stops, "reentries": reentries, "stop_a": bool(res.get("stop_triggered"))}
+    return {
+        "net_a": net_a,
+        "dd_a": dd_a,
+        "net_b": equity / CAP - 1,
+        "dd_b": worst_dd,
+        "stops": stops,
+        "reentries": reentries,
+        "stop_a": bool(res.get("stop_triggered")),
+    }
 
 
 def main() -> None:
@@ -81,7 +95,7 @@ def main() -> None:
         tick = float(meta["tick"])
         n = len(bars)
         for s in range(600, n - REPLAY_WIN - PRICE_WIN, STEP):
-            price, play = bars[s:s + PRICE_WIN], bars[s + PRICE_WIN:s + PRICE_WIN + REPLAY_WIN]
+            price, play = bars[s : s + PRICE_WIN], bars[s + PRICE_WIN : s + PRICE_WIN + REPLAY_WIN]
             if len(play) < 60:
                 continue
             grid = engine.price_grid(price, 4, 1.0, tick)
@@ -102,10 +116,14 @@ def main() -> None:
     da = [r["dd_a"] for r in stopped]
     db = [r["dd_b"] for r in stopped]
     print("\n=== 只看触发止损的窗口(A=离场不出, B=重回下沿线再进) ===")
-    print(f"  净收益: A 均值 {statistics.mean(a) * 100:+.2f}%  中位 {statistics.median(a) * 100:+.2f}%  "
-          f"5分位 {sorted(a)[int(len(a) * 0.05)] * 100:+.2f}%")
-    print(f"          B 均值 {statistics.mean(b) * 100:+.2f}%  中位 {statistics.median(b) * 100:+.2f}%  "
-          f"5分位 {sorted(b)[int(len(b) * 0.05)] * 100:+.2f}%")
+    print(
+        f"  净收益: A 均值 {statistics.mean(a) * 100:+.2f}%  中位 {statistics.median(a) * 100:+.2f}%  "
+        f"5分位 {sorted(a)[int(len(a) * 0.05)] * 100:+.2f}%"
+    )
+    print(
+        f"          B 均值 {statistics.mean(b) * 100:+.2f}%  中位 {statistics.median(b) * 100:+.2f}%  "
+        f"5分位 {sorted(b)[int(len(b) * 0.05)] * 100:+.2f}%"
+    )
     print(f"  回撤:   A 均值 {statistics.mean(da) * 100:.2f}%  最差 {max(da) * 100:.2f}%")
     print(f"          B 均值 {statistics.mean(db) * 100:.2f}%  最差 {max(db) * 100:.2f}%")
     better = sum(1 for x, y in zip(a, b) if y > x)

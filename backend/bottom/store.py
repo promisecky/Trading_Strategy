@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from base.store.database import get_connection
 
 
-def upsert_index(rows: list[tuple[str, float | None, float | None]]) -> int:
+def upsert_index(rows: Sequence[tuple[str, float | None, float | None]]) -> int:
     """rows=[(date, eq_close, bond_close)]; 空值列保留库中旧值(COALESCE)。"""
     if not rows:
         return 0
@@ -43,9 +45,7 @@ def last_date(column: str = "eq_close") -> str | None:
     assert column in ("eq_close", "bond_close")
     conn = get_connection()
     try:
-        row = conn.execute(
-            f"SELECT MAX(date) AS d FROM bottom_index WHERE {column} IS NOT NULL"
-        ).fetchone()
+        row = conn.execute(f"SELECT MAX(date) AS d FROM bottom_index WHERE {column} IS NOT NULL").fetchone()
     finally:
         conn.close()
     return row["d"] if row else None

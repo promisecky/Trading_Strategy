@@ -4,6 +4,7 @@
 收益口径: 复用 mabuy 模块的自建等比全收益管线(腾讯多镜像 raw+qfq 阶梯差反推
 分红 + 天天基金净值跳变交叉验证 + 脏数据剔除), 规避 qfq 减法复权夸大坑。
 """
+
 from __future__ import annotations
 
 import json
@@ -12,10 +13,10 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from base.config import ETFS  # noqa: E402
-from _tmp_bottom_cross import CACHE, build_norm, detect_episodes  # noqa: E402
-from _tmp_bottom_v2 import load_extra, run2  # noqa: E402
-from mabuy import fetch as mf  # noqa: E402
+from _tmp_bottom_cross import CACHE, build_norm, detect_episodes
+from _tmp_bottom_v2 import load_extra, run2
+from base.config import ETFS
+from mabuy import fetch as mf
 
 PARTS = "/tmp/bottom_cross_parts"
 
@@ -39,7 +40,7 @@ def fetch_divs_sina(code: str, market: str) -> list[tuple[str, float]]:
             if cum - prev > 1e-9:
                 rows.append((d, round(cum - prev, 4)))
             prev = cum
-    except Exception as ex:  # noqa: BLE001
+    except Exception as ex:
         print(f"  [div] {code}: {ex}")
     with open(pf, "w", encoding="utf-8") as f:
         json.dump(rows, f)
@@ -104,12 +105,15 @@ def build_tr(code: str, market: str, start: str) -> dict[str, float]:
 
 
 def show_row(tag, m, extra=""):
-    print(f"  {tag:<26} 年化{m['cagr']:>6.2f}% 夏普{m['sharpe']:>5.2f} 回撤{m['mdd']:>7.1f}% "
-          f"往返{m['rounds']:>3} 胜{m['win']:>5.1f}% {extra}")
+    print(
+        f"  {tag:<26} 年化{m['cagr']:>6.2f}% 夏普{m['sharpe']:>5.2f} 回撤{m['mdd']:>7.1f}% "
+        f"往返{m['rounds']:>3} 胜{m['win']:>5.1f}% {extra}"
+    )
 
 
 def main():
-    base = json.load(open(CACHE, encoding="utf-8"))
+    with open(CACHE, encoding="utf-8") as input_file:
+        base = json.load(input_file)
     extra = load_extra()
     dates, eq, bond = build_norm(base, "2006-12-29")
     below = [e < b for e, b in zip(eq, bond)]
@@ -121,7 +125,6 @@ def main():
     episodes, _bl, _tr = detect_episodes(dates, eq, bond, confirm=3, gap=20)
     last = dates[-1]
     win10 = f"{int(last[:4]) - 10}{last[4:]}"
-    dpos = {d: i for i, d in enumerate(dates)}
 
     # 口径校验: 510300 自建 TR vs 官方 H00300
     tr300 = build_tr("510300", "sh", "2016-01-01")
@@ -129,8 +132,10 @@ def main():
     ds = [d for d in sorted(tr300) if d >= win10 and d in h]
     c_mine = (tr300[ds[-1]] / tr300[ds[0]]) ** (243.5 / len(ds)) - 1
     c_off = (h[ds[-1]] / h[ds[0]]) ** (243.5 / len(ds)) - 1
-    print(f"[口径校验] 510300自建TR CAGR {c_mine*100:.2f}% vs 官方H00300 {c_off*100:.2f}% "
-          f"(差 {(c_mine-c_off)*100:.2f}pp/年 ≈  ETF费率拖曳0.5~0.6pp, 口径正确)")
+    print(
+        f"[口径校验] 510300自建TR CAGR {c_mine * 100:.2f}% vs 官方H00300 {c_off * 100:.2f}% "
+        f"(差 {(c_mine - c_off) * 100:.2f}pp/年 ≈  ETF费率拖曳0.5~0.6pp, 口径正确)"
+    )
 
     print("\n== 信号=300交叉, 持仓=各ETF自建全收益 (近10年窗口, 跌5%加仓+区结束卖+债基底仓) ==")
     print(f"  {'标的':<24} 窗口起      区数 | 策略: 年化  夏普  回撤   胜率 | 买入持有年化")
@@ -140,13 +145,13 @@ def main():
         info = ETFS[code]
         try:
             tr = build_tr(code, info["market"], "2015-01-01")
-        except Exception as ex:  # noqa: BLE001
+        except Exception as ex:
             print(f"  {code} {info['name']}: 拉取失败 {ex}")
             continue
         avail = [d for d in dates if d in tr]
         if not avail or avail[-1] < win10:
             continue
-        w0 = win10 if avail[0] <= win10 else avail[0]
+        w0 = max(win10, avail[0])
         i0 = next(i for i, d in enumerate(dates) if d >= w0)
         w0 = dates[i0]
         ser = [tr.get(d, tr[avail[0]]) / tr[avail[0]] for d in dates]  # 上市前占位(窗口内不会用到)
@@ -165,8 +170,7 @@ def main():
                     last_px = ser[k]
         if nz == 0:
             continue
-        m, _, _ = run2(dates, ser, bond, below, ents, start=w0, above_run=above_run,
-                       rule="EXIT_EPISODE")
+        m, _, _ = run2(dates, ser, bond, below, ents, start=w0, above_run=above_run, rule="EXIT_EPISODE")
         bh = (ser[-1] / ser[i0]) ** (243.5 / (len(dates) - i0)) - 1
         results.append((m["sharpe"], code, info["name"], w0, nz, m, bh))
     # 参考行: 官方指数全收益
@@ -184,16 +188,17 @@ def main():
                 if below[k] and ser[k] <= last_px * 0.95:
                     ents.append(k)
                     last_px = ser[k]
-        m, _, _ = run2(dates, ser, bond, below, ents, start=win10, above_run=above_run,
-                       rule="EXIT_EPISODE")
+        m, _, _ = run2(dates, ser, bond, below, ents, start=win10, above_run=above_run, rule="EXIT_EPISODE")
         i0r = next(i for i, d in enumerate(dates) if d >= win10)
         bh = (ser[-1] / ser[i0r]) ** (243.5 / (len(dates) - i0r)) - 1
         results.append((m["sharpe"], tag, "", win10, len(episodes), m, bh))
 
     for sharpe, code, name, w0, nz, m, bh in sorted(results, key=lambda x: -x[0]):
         label = f"{code} {name}" if name else code
-        print(f"  {label:<26} {w0}  {nz:>3} | {m['cagr']:>6.2f}% {m['sharpe']:>5.2f} {m['mdd']:>6.1f}% "
-              f"{m['win']:>5.1f}% | {bh*100:>6.2f}%")
+        print(
+            f"  {label:<26} {w0}  {nz:>3} | {m['cagr']:>6.2f}% {m['sharpe']:>5.2f} {m['mdd']:>6.1f}% "
+            f"{m['win']:>5.1f}% | {bh * 100:>6.2f}%"
+        )
 
 
 if __name__ == "__main__":

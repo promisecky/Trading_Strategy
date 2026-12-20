@@ -1,4 +1,5 @@
 """临时参数敏感性实验(_tmp 前缀, 跑完即删; 只读数据库, 不影响运行中的系统)。"""
+
 import sys
 import time
 
@@ -22,7 +23,7 @@ for c in codes:
     pe[c] = store.get_pe(c)
 print(f"[inputs] {time.time() - t0:.0f}s, codes={len(codes)}, days={len(dates)}")
 
-BASE = dict(sl=0.88, tp=1.10, be=1.08, cd=60)
+BASE = {"sl": 0.88, "tp": 1.10, "be": 1.08, "cd": 60}
 
 
 def run(sl, tp, be, cd):

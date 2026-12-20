@@ -19,11 +19,11 @@ from bottom.config import (
     BOND_NAME,
     BOND_SOURCE,
     CONFIRM_DAYS,
+    ENTRY_LAG_DAYS,
     EQ_CODE,
     EQ_NAME,
     EQ_SOURCE,
     GAP_DAYS,
-    ENTRY_LAG_DAYS,
     RULES_VERSION,
 )
 
@@ -60,8 +60,16 @@ def _compute() -> dict:
 
     def bt(entries, rule, idle, start):
         m, trades, _ = engine.run_portfolio(
-            ds, eq, bond, below, entries, rule, lag=ENTRY_LAG_DAYS, start=start,
-            above_run=above_run, idle=idle,
+            ds,
+            eq,
+            bond,
+            below,
+            entries,
+            rule,
+            lag=ENTRY_LAG_DAYS,
+            start=start,
+            above_run=above_run,
+            idle=idle,
         )
         return {"metrics": m, "trades": trades}
 
@@ -75,26 +83,43 @@ def _compute() -> dict:
     ep_rows = []
     for st, en, tr in episodes:
         s = engine.episode_fwd_stats(eq, bond, below, st)
-        ep_rows.append({
-            "start": ds[st], "end": ds[en], "days": en - st + 1,
-            "n_tranche": len(tr), "ratio": round(eq[st] / bond[st], 3),
-            "f250": s["f250"], "f500": s["f500"], "mdd250": s["mdd250"],
-        })
+        ep_rows.append(
+            {
+                "start": ds[st],
+                "end": ds[en],
+                "days": en - st + 1,
+                "n_tranche": len(tr),
+                "ratio": round(eq[st] / bond[st], 3),
+                "f250": s["f250"],
+                "f500": s["f500"],
+                "mdd250": s["mdd250"],
+            }
+        )
 
     return {
-        "ds": ds, "eq": eq, "bond": bond, "below": below,
-        "episodes": episodes, "tranches": tranches, "ep_rows": ep_rows,
+        "ds": ds,
+        "eq": eq,
+        "bond": bond,
+        "below": below,
+        "episodes": episodes,
+        "tranches": tranches,
+        "ep_rows": ep_rows,
         "win10": win10,
         "overview": {
             "last_date": last,
             "base_date": BASE_DATE,
             "rules_version": RULES_VERSION,
-            "params": {"confirm_days": CONFIRM_DAYS, "gap_days": GAP_DAYS,
-                       "entry_lag_days": ENTRY_LAG_DAYS,
-                       "alloc_per_entry": round(ALLOC_PER_ENTRY, 4),
-                       "add_step_pct": ADD_STEP_PCT},
-            "sources": {"eq": {"code": EQ_CODE, "name": EQ_NAME, "source": EQ_SOURCE},
-                        "bond": {"code": BOND_CODE, "name": BOND_NAME, "source": BOND_SOURCE}},
+            "params": {
+                "confirm_days": CONFIRM_DAYS,
+                "gap_days": GAP_DAYS,
+                "entry_lag_days": ENTRY_LAG_DAYS,
+                "alloc_per_entry": round(ALLOC_PER_ENTRY, 4),
+                "add_step_pct": ADD_STEP_PCT,
+            },
+            "sources": {
+                "eq": {"code": EQ_CODE, "name": EQ_NAME, "source": EQ_SOURCE},
+                "bond": {"code": BOND_CODE, "name": BOND_NAME, "source": BOND_SOURCE},
+            },
             "state": {
                 "ratio": round(eq[-1] / bond[-1], 4),
                 "in_zone": in_zone,
@@ -168,14 +193,20 @@ def episodes():
 def backtest(window: str = Query("10y", pattern="^(10y|full)$")):
     c = _cached()
     key = "win10" if window == "10y" else "full"
-    out = {"window": window, "start": c["win10"] if window == "10y" else c["ds"][0],
-           "rules": {}}
+    out = {"window": window, "start": c["win10"] if window == "10y" else c["ds"][0], "rules": {}}
     for name, res in c["backtests"][key].items():
         out["rules"][name] = res
     # 主规则权益曲线(周采样, 控体积)
-    m, trades, curve = engine.run_portfolio(
-        c["ds"], c["eq"], c["bond"], c["below"], c["tranches"], "EXIT_EPISODE",
-        lag=ENTRY_LAG_DAYS, start=out["start"], above_run=engine.above_run_series(c["below"]),
+    _m, _trades, curve = engine.run_portfolio(
+        c["ds"],
+        c["eq"],
+        c["bond"],
+        c["below"],
+        c["tranches"],
+        "EXIT_EPISODE",
+        lag=ENTRY_LAG_DAYS,
+        start=out["start"],
+        above_run=engine.above_run_series(c["below"]),
         idle="bond",
     )
     step = max(1, len(curve) // 500)
@@ -202,9 +233,9 @@ def bottom_scheduled():
         if nr:
             interval = getattr(j.trigger, "interval", None)
             pr = nr - interval if interval is not None else _prev_fire_time(j.trigger, now)
-        out.append({"id": tid, **defn,
-                    "next_run": nr.isoformat() if nr else None,
-                    "prev_run": pr.isoformat() if pr else None})
+        out.append(
+            {"id": tid, **defn, "next_run": nr.isoformat() if nr else None, "prev_run": pr.isoformat() if pr else None}
+        )
     return out
 
 

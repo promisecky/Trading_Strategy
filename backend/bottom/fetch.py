@@ -40,7 +40,7 @@ def _csindex_range(start: str, end: str, retries: int = 4) -> list[dict]:
                 with opener.open(req, timeout=30) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                 return data.get("data") or []
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 last_err = e
         time.sleep(3 * (attempt + 1))
     raise RuntimeError(f"csindex {EQ_CODE} {start}~{end} failed: {last_err}")
@@ -49,9 +49,7 @@ def _csindex_range(start: str, end: str, retries: int = 4) -> list[dict]:
 def fetch_eq_rows(start: str, end: str) -> list[tuple[str, float, None]]:
     """[start, end] 权益线增量; 按交易日历过滤假日重复行; 按年分块避限流。"""
     out: list[tuple[str, float, None]] = []
-    cal = set(get_trade_days(start, end)) or {
-        d for d in _iter_days(start, end) if is_trading_day(d)
-    }
+    cal = set(get_trade_days(start, end)) or {d for d in _iter_days(start, end) if is_trading_day(d)}
     cur = datetime.strptime(start, "%Y-%m-%d")
     end_dt = datetime.strptime(end, "%Y-%m-%d")
     while cur <= end_dt:
@@ -65,7 +63,11 @@ def fetch_eq_rows(start: str, end: str) -> list[tuple[str, float, None]]:
         cur = chunk_end
         time.sleep(1.0)
     seen: set[str] = set()
-    dedup = [x for x in out if not (x[0] in seen or seen.add(x[0]))]
+    dedup = []
+    for item in out:
+        if item[0] not in seen:
+            seen.add(item[0])
+            dedup.append(item)
     return sorted(dedup, key=lambda x: x[0])
 
 
@@ -114,17 +116,20 @@ def job_bottom_update() -> dict:
     bond_rows = fetch_bond_rows()
     n_bond = store.upsert_index(bond_rows)
     store.set_meta("last_update", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    return {"eq_rows": n_eq, "bond_rows": n_bond, "eq_last": store.last_date("eq_close"),
-            "bond_last": store.last_date("bond_close")}
+    return {
+        "eq_rows": n_eq,
+        "bond_rows": n_bond,
+        "eq_last": store.last_date("eq_close"),
+        "bond_last": store.last_date("bond_close"),
+    }
 
 
 def task_bottom_daily_update() -> dict:
     try:
         res = job_bottom_update()
-        print(f"[bottom] daily update: eq {res['eq_rows']} 行, bond {res['bond_rows']} 行, "
-              f"eq_last={res['eq_last']}")
+        print(f"[bottom] daily update: eq {res['eq_rows']} 行, bond {res['bond_rows']} 行, eq_last={res['eq_last']}")
         return {"ok": True, **res}
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[bottom] daily update failed: {type(e).__name__} {e}")
         return {"ok": False, "error": f"{type(e).__name__} {e}"}
 
@@ -132,10 +137,10 @@ def task_bottom_daily_update() -> dict:
 def task_bottom_freshness_guard() -> dict:
     """新鲜度巡检: 落后于最近交易日即追更(16:40 日更失败的兜底)。"""
     today = datetime.now().strftime("%Y-%m-%d")
-    last_td = get_trade_days(None, today)
-    if not last_td:
+    trading_days = get_trade_days(None, today)
+    if not trading_days:
         return {"fresh": True, "reason": "no calendar"}
-    last_td = last_td[-1]
+    last_td = trading_days[-1]
     eq_last = store.last_date("eq_close")
     if eq_last and eq_last >= last_td:
         return {"fresh": True, "eq_last": eq_last, "last_trading_day": last_td}

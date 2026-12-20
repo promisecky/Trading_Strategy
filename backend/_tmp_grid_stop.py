@@ -29,16 +29,24 @@ from grid import engine, sources, store
 CODES = ["603009", "002415", "600519", "000001", "510300", "159915"]
 N_GRID, COEF = 4, 1.0
 PRICE_WIN, REPLAY_WIN, STEP = 250, 250, 125
-VARIANTS = [("none", 0.0), ("line", 0.03), ("line", 0.05), ("line", 0.08),
-            ("cap", 0.08), ("cap", 0.12), ("cap", 0.15)]
+VARIANTS = [("none", 0.0), ("line", 0.03), ("line", 0.05), ("line", 0.08), ("cap", 0.08), ("cap", 0.12), ("cap", 0.15)]
 
 
 def load(code: str):
     meta = sources.ensure_loaded(code)
     rows = store.get_kline(code)
-    bars = [engine.Bar(date=r["date"], open=r["open"], high=r["high"], low=r["low"],
-                       close=r["close"], prev_close=r["prev_close"], adj_factor=r["adj_factor"] or 1.0)
-            for r in rows]
+    bars = [
+        engine.Bar(
+            date=r["date"],
+            open=r["open"],
+            high=r["high"],
+            low=r["low"],
+            close=r["close"],
+            prev_close=r["prev_close"],
+            adj_factor=r["adj_factor"] or 1.0,
+        )
+        for r in rows
+    ]
     return meta, bars
 
 
@@ -50,8 +58,8 @@ def main() -> None:
         f = engine.Fees.for_kind(meta["kind"])
         n = len(bars)
         for start in range(600, n - REPLAY_WIN - PRICE_WIN, STEP):
-            price = bars[start:start + PRICE_WIN]
-            play = bars[start + PRICE_WIN:start + PRICE_WIN + REPLAY_WIN]
+            price = bars[start : start + PRICE_WIN]
+            play = bars[start + PRICE_WIN : start + PRICE_WIN + REPLAY_WIN]
             grid = engine.price_grid(price, N_GRID, COEF, tick)
             if grid["d"] <= 0:
                 continue
@@ -59,23 +67,28 @@ def main() -> None:
             if not sized.get("ok"):
                 continue
             for mode, pct in VARIANTS:
-                res = engine.replay(play, grid, sized["qty"], 100_000.0, f,
-                                    stop_mode=mode, stop_pct=pct)
+                res = engine.replay(play, grid, sized["qty"], 100_000.0, f, stop_mode=mode, stop_pct=pct)
                 if not res.get("ok"):
                     continue
                 m = res["metrics"]
-                result[(mode, pct)].append({
-                    "code": code, "start": price[0].date,
-                    "net": m["net_pct"], "dd": m["maxdd_pct"],
-                    "final": m["final_equity"] / 100_000.0 - 1,
-                    "stop": res.get("stop_triggered", False),
-                    "rt": m["round_trips"],
-                })
+                result[(mode, pct)].append(
+                    {
+                        "code": code,
+                        "start": price[0].date,
+                        "net": m["net_pct"],
+                        "dd": m["maxdd_pct"],
+                        "final": m["final_equity"] / 100_000.0 - 1,
+                        "stop": res.get("stop_triggered", False),
+                        "rt": m["round_trips"],
+                    }
+                )
         print(f"[{code}] done", flush=True)
 
     base = result[("none", 0.0)]
     print(f"\n样本数 {len(base)} (每口径相同窗口)\n")
-    print(f"{'口径':<12}{'均值':>8}{'中位':>8}{'5分位':>9}{'最差':>8}{'均回撤':>8}{'最差回撤':>9}{'止损率':>8}{'胜率':>7}")
+    print(
+        f"{'口径':<12}{'均值':>8}{'中位':>8}{'5分位':>9}{'最差':>8}{'均回撤':>8}{'最差回撤':>9}{'止损率':>8}{'胜率':>7}"
+    )
     for mode, pct in VARIANTS:
         rs = result[(mode, pct)]
         if not rs:
@@ -83,11 +96,13 @@ def main() -> None:
         nets = sorted(r["net"] for r in rs)
         dds = [r["dd"] for r in rs]
         label = "none" if mode == "none" else f"{mode}{int(pct * 100)}%"
-        print(f"{label:<12}{statistics.mean(nets) * 100:>7.2f}%{statistics.median(nets) * 100:>7.2f}%"
-              f"{nets[max(0, int(len(nets) * 0.05))] * 100:>8.2f}%{min(nets) * 100:>7.2f}%"
-              f"{statistics.mean(dds) * 100:>7.2f}%{max(dds) * 100:>8.2f}%"
-              f"{sum(1 for r in rs if r['stop']) / len(rs) * 100:>7.1f}%"
-              f"{sum(1 for r in rs if r['net'] > 0) / len(rs) * 100:>6.1f}%")
+        print(
+            f"{label:<12}{statistics.mean(nets) * 100:>7.2f}%{statistics.median(nets) * 100:>7.2f}%"
+            f"{nets[max(0, int(len(nets) * 0.05))] * 100:>8.2f}%{min(nets) * 100:>7.2f}%"
+            f"{statistics.mean(dds) * 100:>7.2f}%{max(dds) * 100:>8.2f}%"
+            f"{sum(1 for r in rs if r['stop']) / len(rs) * 100:>7.1f}%"
+            f"{sum(1 for r in rs if r['net'] > 0) / len(rs) * 100:>6.1f}%"
+        )
 
     # 逐标的看差异(止损是否只在个别标的上有效)
     print("\n分标的 5 分位 / 最差回撤:")
@@ -98,8 +113,10 @@ def main() -> None:
             if not rs:
                 continue
             nets = sorted(r["net"] for r in rs)
-            row.append(f"{'none' if mode == 'none' else mode + str(int(pct * 100))}:"
-                       f"{nets[max(0, int(len(nets) * 0.05))] * 100:.1f}%/{max(r['dd'] for r in rs) * 100:.1f}%")
+            row.append(
+                f"{'none' if mode == 'none' else mode + str(int(pct * 100))}:"
+                f"{nets[max(0, int(len(nets) * 0.05))] * 100:.1f}%/{max(r['dd'] for r in rs) * 100:.1f}%"
+            )
         print(f"  {code}: " + "  ".join(row))
 
 

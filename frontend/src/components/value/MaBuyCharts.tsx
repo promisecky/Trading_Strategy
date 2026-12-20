@@ -1,3 +1,4 @@
+import type { ChartTooltip } from '../../api/types/chart'
 import { useEffect, useMemo, useRef } from 'react'
 import ReactECharts from 'echarts-for-react'
 import * as echarts from 'echarts'
@@ -13,7 +14,7 @@ const TOOLTIP = {
 
 /** 按时间范围把 dataZoom 定位到对应百分比区间 */
 function useRangeZoom(dates: string[], range?: { start?: string; end?: string }, defaultStart = 55) {
-  const ref = useRef<any>(null)
+  const ref = useRef<ReactECharts>(null)
   useEffect(() => {
     const inst = ref.current?.getEchartsInstance?.()
     if (!inst || !dates.length) return
@@ -85,9 +86,9 @@ export function MaBuyKline({ series, trades, ma, group, range, height = 380 }: {
       .filter(t => t.exit_date)
       .map(t => [{ xAxis: t.entry_date, itemStyle: { color: 'rgba(34,197,94,0.07)' } }, { xAxis: t.exit_date! }])
 
-    const tooltipFmt = (params: any) => {
+    const tooltipFmt = (params: ChartTooltip) => {
       const list = Array.isArray(params) ? params : [params]
-      const p = list.find((x: any) => x.seriesName === 'K线') ?? list[0]
+      const p = list.find((x) => x.seriesName === 'K线') ?? list[0]
       if (!p) return ''
       const i = p.dataIndex
       const d = dates[i]
@@ -135,7 +136,7 @@ export function MaBuyKline({ series, trades, ma, group, range, height = 380 }: {
     }
   }, [series, trades, ma, dates])
 
-  const onReady = (inst: any) => { if (group) { inst.group = group; echarts.connect(group) } }
+  const onReady = (inst: echarts.EChartsType) => { if (group) { inst.group = group; echarts.connect(group) } }
   return <ReactECharts ref={chartRef} option={option} style={{ height }} notMerge lazyUpdate onChartReady={onReady} />
 }
 
@@ -158,7 +159,7 @@ export function MaBuyEquity({ series, mddDate, group, range, height = 320 }: {
         animation: false,
         tooltip: {
           trigger: 'axis', axisPointer: { type: 'cross', lineStyle: { color: '#4b5563' } }, ...TOOLTIP,
-          formatter: (ps: any) => {
+          formatter: (ps: ChartTooltip) => {
             const list = Array.isArray(ps) ? ps : [ps]
             const i = list[0]?.dataIndex
             if (i == null) return ''
@@ -207,6 +208,6 @@ export function MaBuyEquity({ series, mddDate, group, range, height = 320 }: {
     }
   }, [series, dates, mddDate])
 
-  const onReady = (inst: any) => { if (group) { inst.group = group; echarts.connect(group) } }
+  const onReady = (inst: echarts.EChartsType) => { if (group) { inst.group = group; echarts.connect(group) } }
   return <ReactECharts ref={chartRef} option={option} style={{ height }} notMerge lazyUpdate onChartReady={onReady} />
 }

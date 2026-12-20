@@ -7,11 +7,12 @@
 - 规则③表现最好(均+22.1%) → 不动 BIAS_EXIT。
 
 方法严谨性:
-- 指标函数(bias/z/act)按调用序缓存(参数只影响交易环, 指标序列与参数无关), 
+- 指标函数(bias/z/act)按调用序缓存(参数只影响交易环, 指标序列与参数无关),
   每轮前清计数器对齐遍历顺序;
 - Walk-Forward: 同一因果回测按 2022-12-31 切段, 训练段选参 → 盲测段验证无衰减;
 - 参数经 monkeypatch 注入模块常量, 生产代码/配置零改动。
 """
+
 from __future__ import annotations
 
 import os
@@ -22,9 +23,9 @@ os.environ["VALUE_NO_PREWARM"] = "1"
 sys.path.insert(0, ".")
 
 t0 = time.time()
-from value import store
 import value.backtest as vb
 import value.engine as ve
+from value import store
 from value.backtest import run_backtest
 from value.config import IDLE_FUND_CODE, IDLE_YIELD_PCT, TRADING_DAYS_PER_YEAR
 
@@ -42,7 +43,7 @@ for c in codes:
     pe[c] = store.get_pe(c)
 fund = kline.get(IDLE_FUND_CODE, {})
 idle_close = {d: r["aclose"] for d, r in fund.items() if r.get("aclose")} or None
-print(f"数据: {len(codes)} 只 {len(dates)} 日, 加载 {time.time()-t0:.0f}s", flush=True)
+print(f"数据: {len(codes)} 只 {len(dates)} 日, 加载 {time.time() - t0:.0f}s", flush=True)
 
 # ---- 指标函数调用序缓存(遍历顺序由 dict 插入序决定, 进程内稳定) ----
 _counters = {"bias": 0, "z": 0, "act": 0}
@@ -59,6 +60,7 @@ def _cached(key):
         r = _orig[key](x)
         _caches[key].append(r)
         return r
+
     return fn
 
 
@@ -94,10 +96,16 @@ def seg_metrics(history, trade_log, lo=None, hi=None):
     for v in eq:
         peak = max(peak, v)
         maxdd = min(maxdd, v / peak - 1)
-    seg_trades = [t for t in trade_log if t["action"] == "SELL" and (lo is None or t["exec_date"] > lo) and (hi is None or t["exec_date"] <= hi)]
+    seg_trades = [
+        t
+        for t in trade_log
+        if t["action"] == "SELL" and (lo is None or t["exec_date"] > lo) and (hi is None or t["exec_date"] <= hi)
+    ]
     wins = sum(1 for t in seg_trades if (t.get("pnl_pct") or 0) > 0)
     return {
-        "ann": ann * 100, "sharpe": sharpe, "maxdd": maxdd * 100,
+        "ann": ann * 100,
+        "sharpe": sharpe,
+        "maxdd": maxdd * 100,
         "calmar": ann / abs(maxdd) if maxdd < 0 else 0,
         "rounds": len(seg_trades),
         "win": wins / len(seg_trades) * 100 if seg_trades else 0,
@@ -105,8 +113,15 @@ def seg_metrics(history, trade_log, lo=None, hi=None):
     }
 
 
-DEFAULTS = dict(STOP_BASE=0.92, STOP_WIDEN=0.04, STOP_TIGHTEN=0.05,
-                TP_ARM=1.08, TP_TRAIL=0.96, TP_CAP=1.30, COOLDOWN_DAYS=40)
+DEFAULTS = {
+    "STOP_BASE": 0.92,
+    "STOP_WIDEN": 0.04,
+    "STOP_TIGHTEN": 0.05,
+    "TP_ARM": 1.08,
+    "TP_TRAIL": 0.96,
+    "TP_CAP": 1.30,
+    "COOLDOWN_DAYS": 40,
+}
 
 
 def apply_params(p: dict):
@@ -126,8 +141,10 @@ def run(p: dict, label: str):
     train = seg_metrics(res["history"], res["trade_log"], hi="2022-12-31")
     blind = seg_metrics(res["history"], res["trade_log"], lo="2022-12-31")
     dt = time.time() - t
+
     def fmt(s):
         return f"年化{s['ann']:+6.2f} 夏普{s['sharpe']:5.2f} 回撤{s['maxdd']:6.2f} 卡玛{s['calmar']:4.2f} 往返{s['rounds']:3d} 胜率{s['win']:5.1f}% 均益{s['avg_pnl']:+5.2f}%"
+
     print(f"\n### {label}  ({dt:.0f}s)", flush=True)
     print(f"  全段  : {fmt(full)}")
     print(f"  训练段: {fmt(train)}" if train else "  训练段: n/a")
@@ -147,7 +164,10 @@ PLAN2 = [
     ({"TP_ARM": 1.12, "TP_TRAIL": 0.95, "STOP_BASE": 0.90}, "C3: C1+止损0.90"),
     ({"TP_ARM": 1.12, "TP_TRAIL": 0.95, "STOP_BASE": 0.90, "STOP_WIDEN": 0.06}, "C4: C3+缩幅放宽0.06"),
     ({"TP_ARM": 1.12, "TP_TRAIL": 0.95, "TP_CAP": 9.99}, "C5: C1+封顶取消"),
-    ({"TP_ARM": 1.12, "TP_TRAIL": 0.95, "STOP_BASE": 0.90, "TP_CAP": 9.99, "COOLDOWN_DAYS": 10}, "C6: C3+取消封顶+冷却10"),
+    (
+        {"TP_ARM": 1.12, "TP_TRAIL": 0.95, "STOP_BASE": 0.90, "TP_CAP": 9.99, "COOLDOWN_DAYS": 10},
+        "C6: C3+取消封顶+冷却10",
+    ),
 ]
 
 results = []
@@ -155,11 +175,15 @@ for p, label in PLAN2:
     results.append(run(p, label))
 
 print("\n\n==== 汇总表(按全段夏普排序) ====")
-print(f"{'方案':<22} {'全段夏普':>7} {'全段年化':>8} {'全段回撤':>8} {'训练夏普':>8} {'盲测夏普':>8} {'盲测年化':>8} {'往返':>4}")
+print(
+    f"{'方案':<22} {'全段夏普':>7} {'全段年化':>8} {'全段回撤':>8} {'训练夏普':>8} {'盲测夏普':>8} {'盲测年化':>8} {'往返':>4}"
+)
 for r in sorted(results, key=lambda x: -x["full"]["sharpe"]):
     tr = r["train"] or {}
     bl = r["blind"] or {}
-    print(f"{r['label']:<22} {r['full']['sharpe']:>7.2f} {r['full']['ann']:>7.2f}% {r['full']['maxdd']:>7.2f}% "
-          f"{tr.get('sharpe', 0):>8.2f} {bl.get('sharpe', 0):>8.2f} {bl.get('ann', 0):>7.2f}% {r['full']['rounds']:>4d}")
+    print(
+        f"{r['label']:<22} {r['full']['sharpe']:>7.2f} {r['full']['ann']:>7.2f}% {r['full']['maxdd']:>7.2f}% "
+        f"{tr.get('sharpe', 0):>8.2f} {bl.get('sharpe', 0):>8.2f} {bl.get('ann', 0):>7.2f}% {r['full']['rounds']:>4d}"
+    )
 
-print(f"\n总耗时 {time.time()-t0:.0f}s")
+print(f"\n总耗时 {time.time() - t0:.0f}s")

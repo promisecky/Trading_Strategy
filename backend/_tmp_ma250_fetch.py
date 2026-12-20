@@ -74,9 +74,7 @@ def fetch_range(symbol: str, fq: str, start: str, end: str) -> list[dict]:
         wes = we.strftime("%Y-%m-%d")
         rows: list[list] = []
         for attempt in range(len(MIRRORS) * 2):
-            url = MIRRORS[mirror_i % len(MIRRORS)].format(
-                symbol=symbol, start=ws, end=wes, limit=CHUNK_LIMIT, fq=fq
-            )
+            url = MIRRORS[mirror_i % len(MIRRORS)].format(symbol=symbol, start=ws, end=wes, limit=CHUNK_LIMIT, fq=fq)
             data = _get(url)
             if data is not None:
                 rows = _rows(symbol, data, fq)

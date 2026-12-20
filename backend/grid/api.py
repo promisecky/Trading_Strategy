@@ -54,8 +54,13 @@ class SavedIn(BaseModel):
 def _bars(rows: list[dict]) -> list[engine.Bar]:
     return [
         engine.Bar(
-            date=r["date"], open=r["open"], high=r["high"], low=r["low"], close=r["close"],
-            prev_close=r.get("prev_close"), adj_factor=r.get("adj_factor") or 1.0,
+            date=r["date"],
+            open=r["open"],
+            high=r["high"],
+            low=r["low"],
+            close=r["close"],
+            prev_close=r.get("prev_close"),
+            adj_factor=r.get("adj_factor") or 1.0,
         )
         for r in rows
     ]
@@ -77,8 +82,7 @@ def search(q: str, limit: int = 12) -> dict:
     本地索引(全 A 股 + 场内 ETF, 带拼音)命中即返回(毫秒级); 未命中才回退在线联想。
     """
     items = sources.search_symbols(q, max(1, min(limit, 30)))
-    return {"items": items,
-            "index": {"size": store.symbol_count(), "age_hours": round(store.symbol_age_hours(), 2)}}
+    return {"items": items, "index": {"size": store.symbol_count(), "age_hours": round(store.symbol_age_hours(), 2)}}
 
 
 @router.post("/symbols/refresh")
@@ -109,9 +113,15 @@ def kline(code: str, start: str | None = None, end: str | None = None) -> dict:
     return {
         "meta": meta,
         "bars": [
-            {"date": r["date"], "open": r["open"], "high": r["high"], "low": r["low"],
-             "close": r["close"], "prev_close": r.get("prev_close"),
-             "adj_factor": r.get("adj_factor") or 1.0}
+            {
+                "date": r["date"],
+                "open": r["open"],
+                "high": r["high"],
+                "low": r["low"],
+                "close": r["close"],
+                "prev_close": r.get("prev_close"),
+                "adj_factor": r.get("adj_factor") or 1.0,
+            }
             for r in rows
         ],
     }
@@ -132,14 +142,25 @@ def plan(req: PlanIn) -> dict:
     kind = meta.get("kind") or "stock"
     tick = float(meta.get("tick") or config.TICK_STOCK)
     fees = engine.Fees.for_kind(
-        kind, commission_bp=req.commission_bp, slippage_bp=req.slippage_bp,
-        stamp_bp=req.stamp_tax_bp, min_commission=req.min_commission,
+        kind,
+        commission_bp=req.commission_bp,
+        slippage_bp=req.slippage_bp,
+        stamp_bp=req.stamp_tax_bp,
+        min_commission=req.min_commission,
     )
     days = get_trade_days(start=req.sel_start, end=rows[-1]["date"]) or []
     result = engine.build_plan(
-        _bars(rows), days, req.capital, fees, kind, tick,
-        req.sel_start, req.sel_end, req.replay_start,
-        stop_mode=req.stop_mode, stop_pct=req.stop_pct,
+        _bars(rows),
+        days,
+        req.capital,
+        fees,
+        kind,
+        tick,
+        req.sel_start,
+        req.sel_end,
+        req.replay_start,
+        stop_mode=req.stop_mode,
+        stop_pct=req.stop_pct,
         keep_lots=max(0, min(req.keep_lots, 4)),
     )
     return {

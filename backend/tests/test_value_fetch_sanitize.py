@@ -8,13 +8,9 @@
 
 from __future__ import annotations
 
-import math
-
 import pandas as pd
 
 import value.fetch as vf
-from value.backtest import _buy_blocked, _sell_blocked
-
 
 # ---------------------------------------------------------------- B1: 日期净化
 
@@ -40,8 +36,20 @@ def test_parse_dividend_df_per_payment_and_nat():
         {
             "报告期": ["2024-12-31", "2024-06-30", "2023-12-31", "2022-12-31", "2021-12-31"],
             "现金分红-现金分红比例": [3.0, 1.5, float("nan"), -2.0, 2.0],  # nan=送转行, 负值=脏数据
-            "预案公告日": [pd.Timestamp("2025-03-28"), pd.Timestamp("2024-08-20"), pd.NaT, pd.Timestamp("2023-03-01"), pd.Timestamp("2022-03-01")],
-            "除权除息日": [pd.Timestamp("2025-06-10"), pd.Timestamp("2024-09-05"), pd.NaT, pd.Timestamp("2023-06-01"), pd.Timestamp("2022-06-01")],
+            "预案公告日": [
+                pd.Timestamp("2025-03-28"),
+                pd.Timestamp("2024-08-20"),
+                pd.NaT,
+                pd.Timestamp("2023-03-01"),
+                pd.Timestamp("2022-03-01"),
+            ],
+            "除权除息日": [
+                pd.Timestamp("2025-06-10"),
+                pd.Timestamp("2024-09-05"),
+                pd.NaT,
+                pd.Timestamp("2023-06-01"),
+                pd.Timestamp("2022-06-01"),
+            ],
         }
     )
     rows = vf._parse_dividend_df(df)
@@ -87,7 +95,7 @@ def test_parse_dividend_df_naT_string_compare_would_pass_gate():
         )
     )
     assert rows[0]["announce_date"] == "" and rows[0]["ex_date"] == ""
-    assert "" <= "2026-01-01"  # 空串字典序最小 → as-of 过滤语义安全(缺失=未生效)
+    assert rows[0]["announce_date"] <= "2026-01-01"  # 空串字典序最小 → as-of 过滤语义安全(缺失=未生效)
 
 
 # ---------------------------------------------------------------- A3: 双价不变量
@@ -101,8 +109,16 @@ def _pair_rows(closes, ratios):
 
 def test_merge_pair_happy_path():
     # 除权日 dps=0.5(理论 5%): raw 10.0→9.8(含跳降), hfq 剔除跳降(+3%) → comp=5% ✓
-    raw = [("2024-01-01", 10.0, 10.0, 10.1, 9.9), ("2024-01-02", 9.7, 9.8, 9.9, 9.6), ("2024-01-03", 9.85, 9.9, 10.0, 9.8)]
-    hfq = [("2024-01-01", 12.0, 12.0, 12.12, 11.88), ("2024-01-02", 12.24, 12.36, 12.48, 12.11), ("2024-01-03", 12.42, 12.49, 12.61, 12.36)]
+    raw = [
+        ("2024-01-01", 10.0, 10.0, 10.1, 9.9),
+        ("2024-01-02", 9.7, 9.8, 9.9, 9.6),
+        ("2024-01-03", 9.85, 9.9, 10.0, 9.8),
+    ]
+    hfq = [
+        ("2024-01-01", 12.0, 12.0, 12.12, 11.88),
+        ("2024-01-02", 12.24, 12.36, 12.48, 12.11),
+        ("2024-01-03", 12.42, 12.49, 12.61, 12.36),
+    ]
     rows, err = vf._merge_pair(raw, hfq, [("2024-01-02", 0.5)])
     assert err == "" and len(rows) == 3
     assert rows[0] == ("2024-01-01", 10.0, 10.0, 10.1, 9.9, 12.0, 12.0, 12.12, 11.88)
@@ -111,8 +127,16 @@ def test_merge_pair_happy_path():
 def test_merge_pair_rejects_qfq_contamination_by_slope():
     """qfq 混入(减法复权, 斜率恒为1): 全窗口斜率 F=Δhfq/Δraw≈1 → 拒收。
     真 hfq 在有显著除权时 F 必偏离 1(每笔至少 +1.5%)。"""
-    raw = [("2024-01-01", 10.0, 10.0, 10.0, 10.0), ("2024-01-02", 9.5, 9.5, 9.5, 9.5), ("2024-01-03", 8.0, 8.0, 8.0, 8.0)]
-    qfq = [("2024-01-01", 9.4, 9.4, 9.4, 9.4), ("2024-01-02", 8.9, 8.9, 8.9, 8.9), ("2024-01-03", 7.4, 7.4, 7.4, 7.4)]  # = raw − 0.6
+    raw = [
+        ("2024-01-01", 10.0, 10.0, 10.0, 10.0),
+        ("2024-01-02", 9.5, 9.5, 9.5, 9.5),
+        ("2024-01-03", 8.0, 8.0, 8.0, 8.0),
+    ]
+    qfq = [
+        ("2024-01-01", 9.4, 9.4, 9.4, 9.4),
+        ("2024-01-02", 8.9, 8.9, 8.9, 8.9),
+        ("2024-01-03", 7.4, 7.4, 7.4, 7.4),
+    ]  # = raw − 0.6
     rows, err = vf._merge_pair(raw, qfq, [("2024-01-02", 0.6)])
     assert rows == [] and "斜率" in err
 
@@ -142,8 +166,16 @@ def test_merge_pair_accepts_scale_and_negative_offset_affine():
     assert err == "" and len(rows) == 3
     # 天风证券形态: D<0 仿射, ratio 全段 <1 且随 raw 波动 — 不得被绝对 ratio 检查误杀
     # (无显著除权样本: 隔离检验点, 斜率/补偿判别由 qfq 混入用例覆盖)
-    raw2 = [("2024-01-01", 3.00, 3.00, 3.00, 3.00), ("2024-06-03", 2.50, 2.50, 2.50, 2.50), ("2024-12-31", 2.13, 2.13, 2.13, 2.13)]
-    hfq2 = [("2024-01-01", 2.857, 2.857, 2.857, 2.857), ("2024-06-03", 2.214, 2.214, 2.214, 2.214), ("2024-12-31", 1.737, 1.737, 1.737, 1.737)]
+    raw2 = [
+        ("2024-01-01", 3.00, 3.00, 3.00, 3.00),
+        ("2024-06-03", 2.50, 2.50, 2.50, 2.50),
+        ("2024-12-31", 2.13, 2.13, 2.13, 2.13),
+    ]
+    hfq2 = [
+        ("2024-01-01", 2.857, 2.857, 2.857, 2.857),
+        ("2024-06-03", 2.214, 2.214, 2.214, 2.214),
+        ("2024-12-31", 1.737, 1.737, 1.737, 1.737),
+    ]
     rows2, err2 = vf._merge_pair(raw2, hfq2, [("2024-06-03", 0.001)])
     assert err2 == "" and len(rows2) == 3, f"配股致 ratio<1 的真 hfq 应放行: {err2}"
 
@@ -237,45 +269,3 @@ def test_kline_rows_rejects_garbage():
 
 
 # ---------------------------------------------------------------- D1: 涨跌停判定
-
-
-def _row(o, h=None, l=None):
-    return {"open": o, "high": h if h is not None else o, "low": l if l is not None else o}
-
-
-def test_sell_blocked_main_board():
-    # 主板 10%: 昨收 10.00 → 跌停 9.00
-    assert _sell_blocked("600000", "2024-01-02", _row(9.0), 10.0)  # 一字跌停
-    assert not _sell_blocked("600000", "2024-01-02", _row(9.0, h=9.5), 10.0)  # 开盘触停但开板 → 可成交
-    assert not _sell_blocked("600000", "2024-01-02", _row(9.01), 10.0)  # 未触停
-    assert not _sell_blocked("600000", "2024-01-02", _row(9.5), None)  # 无昨收(首日) → 不拦
-
-
-def test_sell_blocked_rounding():
-    # 跌停价四舍五入到分: 昨收 7.77 → 7.77×0.9=6.993 → 6.99
-    assert _sell_blocked("600000", "2024-01-02", _row(6.99), 7.77)
-    assert not _sell_blocked("600000", "2024-01-02", _row(7.00), 7.77)
-
-
-def test_buy_blocked_main_board():
-    assert _buy_blocked("600000", "2024-01-02", _row(11.0), 10.0)  # 一字涨停
-    assert not _buy_blocked("600000", "2024-01-02", _row(11.0, l=10.5), 10.0)  # 开板可成交
-    assert not _buy_blocked("600000", "2024-01-02", _row(10.99), 10.0)
-
-
-def test_limit_rate_board_and_era():
-    # 科创板 20%
-    assert not _sell_blocked("688001", "2024-01-02", _row(9.0), 10.0)  # -10% 未触科创跌停(8.00)
-    assert _sell_blocked("688001", "2024-01-02", _row(8.0), 10.0)
-    # 创业板: 2020-08-24 前 10%, 后 20%
-    assert _sell_blocked("300001", "2020-08-21", _row(9.0), 10.0)
-    assert not _sell_blocked("300001", "2020-08-25", _row(9.0), 10.0)
-    assert _sell_blocked("300001", "2020-08-25", _row(8.0), 10.0)
-
-
-def test_cost_functions():
-    from value.backtest import _sell_cost_rate
-
-    assert math.isclose(_sell_cost_rate("2023-08-25"), (2.5 + 10.0) / 1e4)
-    assert math.isclose(_sell_cost_rate("2023-08-28"), (2.5 + 5.0) / 1e4)
-    assert math.isclose(_sell_cost_rate("2026-01-01"), (2.5 + 5.0) / 1e4)

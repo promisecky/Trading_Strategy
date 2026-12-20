@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timedelta
 
 from base.config import (
+    AKSHARE_TIMEOUT,
     ETFS,
     SHARES_RETRY,
     SHARES_RETRY_BACKOFF_SEC,
@@ -62,9 +63,7 @@ def fetch_shares_sse(date_str: str) -> dict[str, float]:
             "Referer": "https://www.sse.com.cn/",
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         }
-        r = requests.get(
-            url, params=params, headers=headers, timeout=SSE_TIMEOUT, proxies=_sse_proxies()
-        )
+        r = requests.get(url, params=params, headers=headers, timeout=SSE_TIMEOUT, proxies=_sse_proxies())
         rows = r.json().get("result") or []
         if not rows:
             return {}

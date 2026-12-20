@@ -229,7 +229,7 @@ def _quad_startup_catchup() -> None:
         res = task_quad_freshness_guard()
         if not res.get("fresh"):
             print("[SCHEDULER] quad catch-up done")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[SCHEDULER] quad catch-up failed: {type(e).__name__} {e}")
 
 

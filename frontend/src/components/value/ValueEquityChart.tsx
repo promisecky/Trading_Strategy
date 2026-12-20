@@ -1,3 +1,4 @@
+import type { ChartDatum } from '../../api/types/chart'
 import ReactECharts from 'echarts-for-react'
 import { useMemo, useState } from 'react'
 import type { ValueHistoryPoint, ValueTrade } from '../../api/types'
@@ -62,7 +63,7 @@ export default function ValueEquityChart({
       backgroundColor: 'rgba(17,24,39,0.95)',
       borderColor: '#374151',
       textStyle: { color: '#e5e7eb', fontSize: 11 },
-      formatter: (params: any) => {
+      formatter: (params: ChartDatum[]) => {
         const p = params?.[0]
         if (!p) return ''
         const h = history[p.dataIndex]
@@ -124,7 +125,7 @@ export default function ValueEquityChart({
   }
 
   const onEvents = {
-    click: (params: any) => {
+    click: (params: ChartDatum) => {
       if (params.seriesName !== '买卖点') return
       const idx = Array.isArray(params.value) ? params.value[0] : params.dataIndex
       const date = history[idx]?.date

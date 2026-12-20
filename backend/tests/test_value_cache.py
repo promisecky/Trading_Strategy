@@ -6,7 +6,7 @@ import os
 
 os.environ["VALUE_NO_PREWARM"] = "1"  # 禁用后台预热线程, 避免测试内重跑全量回测
 
-import value.api as vapi
+import value.state as vapi
 from value import cache
 
 
@@ -20,7 +20,14 @@ def test_register_and_invalidate():
 
 def test_state_persist_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(vapi, "STATE_FILE", tmp_path / "value_state.json")
-    st = {"ready": True, "metrics": {"annual_return_pct": 1.0}, "history": [], "trade_log": [], "final": {}, "signals": {}}
+    st = {
+        "ready": True,
+        "metrics": {"annual_return_pct": 1.0},
+        "history": [],
+        "trade_log": [],
+        "final": {},
+        "signals": {},
+    }
     vapi._persist_state(("2018-01-01", 2.0), st)
     hit = vapi._load_persisted()
     assert hit is not None

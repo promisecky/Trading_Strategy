@@ -83,11 +83,18 @@ def rebuild_tr_rows(
 
     table_idx = {i for i in range(n) if rows[i][0] in events}
     # 污染日(hfq≡raw, 历史镜像 raw 冒充 hfq 落库的存量脏行): 既不作 k 样本也不作事件候选
-    contam = {
-        i for i in range(1, n)
-        if raw_rets[i] is not None and hfq_rets[i] is not None
-        and abs(raw_rets[i]) > 0.01 and abs(hfq_rets[i] - raw_rets[i]) <= 0.02 * abs(raw_rets[i])
-    } if hfq else set()
+    contam = (
+        {
+            i
+            for i in range(1, n)
+            if (raw := raw_rets[i]) is not None
+            and (adjusted := hfq_rets[i]) is not None
+            and abs(raw) > 0.01
+            and abs(adjusted - raw) <= 0.02 * abs(raw)
+        }
+        if hfq
+        else set()
+    )
     k = estimate_k(raw_rets, hfq_rets, table_idx | contam) if hfq else 1.0
     implied: dict[str, float] = {}
     if hfq and k > 0:
@@ -163,7 +170,13 @@ def extract_implied_from_tr(rows: list[tuple], div_rows: list[dict], thr: float 
         step = (a1 / c1) / (a0 / c0)
         if abs(step - 1) > thr and 0.5 <= step <= 3.0:
             out.append(
-                {"fiscal_year": int(d[:4]), "dps": 0.0, "split_factor": round(step, 6), "announce_date": "", "ex_date": d}
+                {
+                    "fiscal_year": int(d[:4]),
+                    "dps": 0.0,
+                    "split_factor": round(step, 6),
+                    "announce_date": "",
+                    "ex_date": d,
+                }
             )
     return out
 

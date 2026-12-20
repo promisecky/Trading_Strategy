@@ -10,6 +10,7 @@
   P1-D1/D2: 存在涨跌停顺延/放弃记录; pnl_pct 按实际成交价计算
   P2-D3: 夏普已扣无风险利率
 """
+
 from __future__ import annotations
 
 import os
@@ -78,8 +79,12 @@ for code in codes:
         # 与生产同判据: 仅当存在显著分红(单笔/前收≥1.5%)时 F≈1 才可疑;
         # 小额分红股 F≈1.00x 是合法形态(实测鼎泰/宏和/海光/仕佳均最大单笔<1.5%)
         sig = 0
-        for dps, ex in c.execute("SELECT dps, ex_date FROM value_dividend WHERE code=? AND dps>0 AND ex_date GLOB '[0-9]*'", (code,)):
-            pr = c.execute("SELECT close FROM value_kline WHERE code=? AND date<? ORDER BY date DESC LIMIT 1", (code, ex)).fetchone()
+        for dps, ex in c.execute(
+            "SELECT dps, ex_date FROM value_dividend WHERE code=? AND dps>0 AND ex_date GLOB '[0-9]*'", (code,)
+        ):
+            pr = c.execute(
+                "SELECT close FROM value_kline WHERE code=? AND date<? ORDER BY date DESC LIMIT 1", (code, ex)
+            ).fetchone()
             if pr and pr[0] and dps / pr[0] >= 0.015:
                 sig += 1
         if abs(f - 1.0) <= 0.005 and sig >= 1:
@@ -87,6 +92,7 @@ for code in codes:
     # 断崖判定: 仅限相邻交易日(日历间隔≤10天, 排除长期停牌复牌真实价差)且非上市前5日
     # (新股首5日无涨跌幅: 实测寒武纪+29%/芯磁+52%等均为真实行情); hfq 假跳才是断层
     from datetime import datetime as _dt
+
     prev_pt = None
     for i, (d, rc, ac) in enumerate(pts):
         if prev_pt and i >= 5:
@@ -101,8 +107,11 @@ check(hfq_break == 0, "HFQ 序列无断崖(单日涨跌≤26%, 送转/除权均�
 print("\nA3: 除权日双空间行为抽样(2024 以来, dps/前收≥2%)")
 samples, comp_ok = 0, 0
 for code in codes[:200]:
-    divs = c.execute("""SELECT dps, ex_date FROM value_dividend WHERE code=? AND ex_date>='2024-01-01'
-        AND ex_date GLOB '[0-9][0-9][0-9][0-9]-*' AND dps>0""", (code,)).fetchall()
+    divs = c.execute(
+        """SELECT dps, ex_date FROM value_dividend WHERE code=? AND ex_date>='2024-01-01'
+        AND ex_date GLOB '[0-9][0-9][0-9][0-9]-*' AND dps>0""",
+        (code,),
+    ).fetchall()
     kl = store.get_kline(code)
     ds = sorted(kl)
     prev_of = {ds[i]: ds[i - 1] for i in range(1, len(ds))}
@@ -125,14 +134,16 @@ print("B1: 分红日期净化")
 n_nat = c.execute("SELECT COUNT(*) FROM value_dividend WHERE announce_date='NaT' OR ex_date='NaT'").fetchone()[0]
 n_bad = c.execute("""SELECT COUNT(*) FROM value_dividend WHERE (announce_date!='' AND announce_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')
     OR (ex_date!='' AND ex_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')""").fetchone()[0]
-n_multi = c.execute("SELECT COUNT(*) FROM (SELECT code, fiscal_year FROM value_dividend GROUP BY code, fiscal_year HAVING COUNT(*)>1)").fetchone()[0]
+n_multi = c.execute(
+    "SELECT COUNT(*) FROM (SELECT code, fiscal_year FROM value_dividend GROUP BY code, fiscal_year HAVING COUNT(*)>1)"
+).fetchone()[0]
 check(n_nat == 0, "'NaT' 脏字符串=0", f"实际 {n_nat}")
 check(n_bad == 0, "非法日期格式=0", f"实际 {n_bad}")
 print(f"  [i] 同财年多笔分红的 (code,fy) 组: {n_multi} (每笔独立存行生效)")
 
 print("\n" + "=" * 70)
 print("A2+C2+D1/D2/D3: 全量回测复核")
-import value.api as vapi
+import value.state as vapi
 
 st = vapi._compute_state("2018-01-01", 2.0)
 check(st["ready"], "回测就绪")
@@ -142,15 +153,23 @@ if st["ready"]:
     buys = [t for t in tl if t["action"] == "BUY"]
     sells = [t for t in tl if t["action"] == "SELL"]
     sides = [t for t in buys if t.get("kind") == "side"]
-    print(f"  [i] 指标: 累计 {m['total_return_pct']}% 年化 {m['annual_return_pct']}% 夏普 {m['sharpe']} "
-          f"回撤 {m['max_drawdown_pct']}% 卡玛 {m['calmar']} 胜率 {m['win_rate_pct']}% "
-          f"往返 {m['round_count']} 单边 {m['trade_count']} 利用率 {m['utilization_pct']}%")
+    print(
+        f"  [i] 指标: 累计 {m['total_return_pct']}% 年化 {m['annual_return_pct']}% 夏普 {m['sharpe']} "
+        f"回撤 {m['max_drawdown_pct']}% 卡玛 {m['calmar']} 胜率 {m['win_rate_pct']}% "
+        f"往返 {m['round_count']} 单边 {m['trade_count']} 利用率 {m['utilization_pct']}%"
+    )
     first_buy = buys[0]["exec_date"] if buys else None
-    check(first_buy is not None and first_buy <= "2018-04-30", "C2: 首笔买入前移至 2018 年初(暖机生效)", f"实际 {first_buy}")
+    check(
+        first_buy is not None and first_buy <= "2018-04-30",
+        "C2: 首笔买入前移至 2018 年初(暖机生效)",
+        f"实际 {first_buy}",
+    )
     check(len(sides) > 6, "C2: 侧门成交显著多于旧版 6 笔", f"实际 {len(sides)} 笔")
     blocked = st.get("blocked", [])
-    print(f"  [i] D1: 涨跌停/停牌拦截记录 {len(blocked)} 条 "
-          f"(卖顺延 {sum(1 for b in blocked if b['action']=='SELL')}, 买放弃 {sum(1 for b in blocked if b['action']=='BUY')})")
+    print(
+        f"  [i] D1: 涨跌停/停牌拦截记录 {len(blocked)} 条 "
+        f"(卖顺延 {sum(1 for b in blocked if b['action'] == 'SELL')}, 买放弃 {sum(1 for b in blocked if b['action'] == 'BUY')})"
+    )
     # D2: pnl 实现口径 — 卖出价必须等于执行日开盘 RAW 价
     mismatch = 0
     for s in sells[:400]:
@@ -162,6 +181,7 @@ if st["ready"]:
     # (神华 2018-01-02: RAW 23.81×198.7亿≈5164亿 → 市值门过(旧qfq口径仅1456亿);
     #  其拒池原因是股息率1.93%<3%与 ROE 周期底 — 假白马门的正确行为, 非口径问题)
     from value.engine import check_gates as _cg
+
     sizes = [(r["date"], len(r["codes"])) for r in st["pool_rebuilds"]]
     print(f"  [i] A2: 池规模轨迹(全部季度): {[n for _, n in sizes][:6]}...{[n for _, n in sizes][-4:]}")
     first_rebuild = st["pool_rebuilds"][0]
@@ -170,13 +190,19 @@ if st["ready"]:
     snap_sh = store.get_snapshot("601088")
     if rb_date in kl_sh and snap_sh:
         px = kl_sh[rb_date]["close"]
-        snap2 = {**snap_sh, "price": px, "mcap_yi": px * (snap_sh.get("total_shares_yi") or 0),
-                 "pe_ttm": store.get_pe("601088").get(rb_date)}
+        snap2 = {
+            **snap_sh,
+            "price": px,
+            "mcap_yi": px * (snap_sh.get("total_shares_yi") or 0),
+            "pe_ttm": store.get_pe("601088").get(rb_date),
+        }
         mcap_gate = next(g for g in _cg(snap2, rb_date) if g["gate"] == "大盘股")
         print(f"  [i] 神华 {rb_date}: RAW收盘={px:.2f} 市值={snap2['mcap_yi']:.0f}亿 市值门={mcap_gate['passed']}")
-        check(px > 15 and snap2["mcap_yi"] > 4000 and mcap_gate["passed"],
-              "A2: 市值门按 RAW 判定(神华 2018 市值≈5164亿→过; 旧qfq口径仅1456亿)",
-              f"raw={px:.2f} mcap={snap2['mcap_yi']:.0f}亿")
+        check(
+            px > 15 and snap2["mcap_yi"] > 4000 and mcap_gate["passed"],
+            "A2: 市值门按 RAW 判定(神华 2018 市值≈5164亿→过; 旧qfq口径仅1456亿)",
+            f"raw={px:.2f} mcap={snap2['mcap_yi']:.0f}亿",
+        )
 
 print("\n" + "=" * 70)
 if FAIL:

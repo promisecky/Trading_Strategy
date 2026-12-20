@@ -103,11 +103,22 @@ def upsert_kline(code: str, rows: list[dict], source: str) -> int:
             """,
             [
                 (
-                    code, r["date"], r.get("open"), r.get("high"), r.get("low"), r.get("close"),
-                    r.get("raw_open", r.get("open")), r.get("raw_high", r.get("high")),
-                    r.get("raw_low", r.get("low")), r.get("raw_close", r.get("close")),
-                    r.get("factor", 1.0), r.get("volume"), r.get("pe"), r.get("dps"),
-                    1 if r.get("ohlc_synthetic") else 0, source,
+                    code,
+                    r["date"],
+                    r.get("open"),
+                    r.get("high"),
+                    r.get("low"),
+                    r.get("close"),
+                    r.get("raw_open", r.get("open")),
+                    r.get("raw_high", r.get("high")),
+                    r.get("raw_low", r.get("low")),
+                    r.get("raw_close", r.get("close")),
+                    r.get("factor", 1.0),
+                    r.get("volume"),
+                    r.get("pe"),
+                    r.get("dps"),
+                    1 if r.get("ohlc_synthetic") else 0,
+                    source,
                 )
                 for r in rows
             ],
@@ -138,8 +149,10 @@ def upsert_dividends(code: str, divs: list[dict]) -> int:
 def get_bars(code: str, start: str | None = None, end: str | None = None) -> list[dict]:
     """按日期升序返回规范序列(TR 口径 + 原始价 + PE + dps)。"""
     init_tables()
-    sql = ("SELECT date, open, high, low, close, raw_open, raw_high, raw_low, raw_close, "
-           "factor, volume, pe, dps, ohlc_synthetic FROM mabuy_kline WHERE code=?")
+    sql = (
+        "SELECT date, open, high, low, close, raw_open, raw_high, raw_low, raw_close, "
+        "factor, volume, pe, dps, ohlc_synthetic FROM mabuy_kline WHERE code=?"
+    )
     params: list = [code]
     if start:
         sql += " AND date>=?"
@@ -162,7 +175,8 @@ def summary(code: str) -> dict | None:
     try:
         r = conn.execute(
             "SELECT COUNT(*) AS n, MIN(date) AS lo, MAX(date) AS hi, MAX(updated_at) AS up "
-            "FROM mabuy_kline WHERE code=?", (code,)
+            "FROM mabuy_kline WHERE code=?",
+            (code,),
         ).fetchone()
         if not r or not r["n"]:
             return None
@@ -179,11 +193,17 @@ def summary(code: str) -> dict | None:
             "SELECT COUNT(*) AS n, COALESCE(SUM(dps), 0) AS s FROM mabuy_dividend WHERE code=?", (code,)
         ).fetchone()
         return {
-            "rows": r["n"], "first": r["lo"], "last": r["hi"], "updated": r["up"],
-            "first_close": first["close"], "last_close": last["close"],
-            "first_raw": first["raw_close"], "last_raw": last["raw_close"],
+            "rows": r["n"],
+            "first": r["lo"],
+            "last": r["hi"],
+            "updated": r["up"],
+            "first_close": first["close"],
+            "last_close": last["close"],
+            "first_raw": first["raw_close"],
+            "last_raw": last["raw_close"],
             "ma250_from": ma250["date"] if ma250 else None,
-            "dividends": d["n"], "dps_total": round(d["s"], 4),
+            "dividends": d["n"],
+            "dps_total": round(d["s"], 4),
         }
     finally:
         conn.close()
@@ -193,9 +213,12 @@ def get_dividends(code: str) -> list[dict]:
     init_tables()
     conn = get_connection()
     try:
-        return [dict(r) for r in conn.execute(
-            "SELECT ex_date, dps, dps_tx, src FROM mabuy_dividend WHERE code=? ORDER BY ex_date", (code,)
-        ).fetchall()]
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT ex_date, dps, dps_tx, src FROM mabuy_dividend WHERE code=? ORDER BY ex_date", (code,)
+            ).fetchall()
+        ]
     finally:
         conn.close()
 

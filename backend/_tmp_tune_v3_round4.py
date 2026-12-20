@@ -7,11 +7,12 @@
 - 规则③表现最好(均+22.1%) → 不动 BIAS_EXIT。
 
 方法严谨性:
-- 指标函数(bias/z/act)按调用序缓存(参数只影响交易环, 指标序列与参数无关), 
+- 指标函数(bias/z/act)按调用序缓存(参数只影响交易环, 指标序列与参数无关),
   每轮前清计数器对齐遍历顺序;
 - Walk-Forward: 同一因果回测按 2022-12-31 切段, 训练段选参 → 盲测段验证无衰减;
 - 参数经 monkeypatch 注入模块常量, 生产代码/配置零改动。
 """
+
 from __future__ import annotations
 
 import os
@@ -22,9 +23,9 @@ os.environ["VALUE_NO_PREWARM"] = "1"
 sys.path.insert(0, ".")
 
 t0 = time.time()
-from value import store
 import value.backtest as vb
 import value.engine as ve
+from value import store
 from value.backtest import run_backtest
 from value.config import IDLE_FUND_CODE, IDLE_YIELD_PCT, TRADING_DAYS_PER_YEAR
 
@@ -42,7 +43,7 @@ for c in codes:
     pe[c] = store.get_pe(c)
 fund = kline.get(IDLE_FUND_CODE, {})
 idle_close = {d: r["aclose"] for d, r in fund.items() if r.get("aclose")} or None
-print(f"数据: {len(codes)} 只 {len(dates)} 日, 加载 {time.time()-t0:.0f}s", flush=True)
+print(f"数据: {len(codes)} 只 {len(dates)} 日, 加载 {time.time() - t0:.0f}s", flush=True)
 
 # ---- 指标函数调用序缓存(遍历顺序由 dict 插入序决定, 进程内稳定) ----
 _counters = {"bias": 0, "z": 0, "act": 0}
@@ -59,6 +60,7 @@ def _cached(key):
         r = _orig[key](x)
         _caches[key].append(r)
         return r
+
     return fn
 
 
@@ -94,10 +96,16 @@ def seg_metrics(history, trade_log, lo=None, hi=None):
     for v in eq:
         peak = max(peak, v)
         maxdd = min(maxdd, v / peak - 1)
-    seg_trades = [t for t in trade_log if t["action"] == "SELL" and (lo is None or t["exec_date"] > lo) and (hi is None or t["exec_date"] <= hi)]
+    seg_trades = [
+        t
+        for t in trade_log
+        if t["action"] == "SELL" and (lo is None or t["exec_date"] > lo) and (hi is None or t["exec_date"] <= hi)
+    ]
     wins = sum(1 for t in seg_trades if (t.get("pnl_pct") or 0) > 0)
     return {
-        "ann": ann * 100, "sharpe": sharpe, "maxdd": maxdd * 100,
+        "ann": ann * 100,
+        "sharpe": sharpe,
+        "maxdd": maxdd * 100,
         "calmar": ann / abs(maxdd) if maxdd < 0 else 0,
         "rounds": len(seg_trades),
         "win": wins / len(seg_trades) * 100 if seg_trades else 0,
@@ -105,9 +113,18 @@ def seg_metrics(history, trade_log, lo=None, hi=None):
     }
 
 
-DEFAULTS = dict(STOP_BASE=0.92, STOP_WIDEN=0.04, STOP_TIGHTEN=0.05,
-                TP_ARM=1.10, TP_TRAIL=0.96, TP_CAP=1.30, COOLDOWN_DAYS=40,
-                BIAS_SIDE_HI=0.90, BIAS_SIDE_LO=0.88, Z_SIDE=-2.0)
+DEFAULTS = {
+    "STOP_BASE": 0.92,
+    "STOP_WIDEN": 0.04,
+    "STOP_TIGHTEN": 0.05,
+    "TP_ARM": 1.10,
+    "TP_TRAIL": 0.96,
+    "TP_CAP": 1.30,
+    "COOLDOWN_DAYS": 40,
+    "BIAS_SIDE_HI": 0.90,
+    "BIAS_SIDE_LO": 0.88,
+    "Z_SIDE": -2.0,
+}
 
 
 def apply_params(p: dict):
@@ -134,8 +151,10 @@ def run(p: dict, label: str, sell_fn=None, bt_fn=None):
     train = seg_metrics(res["history"], res["trade_log"], hi="2022-12-31")
     blind = seg_metrics(res["history"], res["trade_log"], lo="2022-12-31")
     dt = time.time() - t
+
     def fmt(s):
         return f"年化{s['ann']:+6.2f} 夏普{s['sharpe']:5.2f} 回撤{s['maxdd']:6.2f} 卡玛{s['calmar']:4.2f} 往返{s['rounds']:3d} 胜率{s['win']:5.1f}% 均益{s['avg_pnl']:+5.2f}%"
+
     print(f"\n### {label}  ({dt:.0f}s)", flush=True)
     print(f"  全段  : {fmt(full)}")
     print(f"  训练段: {fmt(train)}" if train else "  训练段: n/a")
@@ -144,29 +163,16 @@ def run(p: dict, label: str, sell_fn=None, bt_fn=None):
 
 
 # ---- 第四轮: 诊断驱动的结构性优化 ----
-# S2: 惯犯自适应冷却 — 基于生产 run_backtest 源码做最小字符串替换生成(inspect 保证与生产仅差目标行)
-import inspect
-_bt_src = inspect.getsource(vb.run_backtest)
-_old_cd = """                if ev["rule"] == 1:
-                    cooldown_until[code] = idx + COOLDOWN_DAYS"""
-assert _old_cd in _bt_src, "生产冷却片段变更, 需同步修改实验脚本"
-_old_init = "    cooldown_until: dict[str, int] = {}"
-assert _old_init in _bt_src
+# S2: 重复止损按每次回测、每只股票独立计数，不依赖生产代码的缩进或源码文本。
+from functools import partial
 
-def make_adaptive_bt(cd_expr: str):
-    s = _bt_src.replace(_old_init, _old_init + "\n    _stops: dict[str, int] = {}")
-    s = s.replace(_old_cd, """                if ev["rule"] == 1:
-                    _stops[code] = _stops.get(code, 0) + 1
-                    cooldown_until[code] = idx + (""" + cd_expr + """)""")
-    ns = dict(vars(vb))  # 共享模块命名空间(sell_signals 补丁对其可见)
-    exec(compile(s, "<adaptive_bt>", "exec"), ns)
-    return ns["run_backtest"]
-
-bt_s2a = make_adaptive_bt("COOLDOWN_DAYS if _stops[code] < 2 else (120 if _stops[code] == 2 else 250)")
-bt_s2b = make_adaptive_bt("COOLDOWN_DAYS if _stops[code] < 2 else 250")
+bt_s2a = partial(vb.run_backtest, repeat_cooldowns=(120, 250))
+bt_s2b = partial(vb.run_backtest, repeat_cooldowns=(250,))
 
 # S3: 保本止损 — 峰值收盘达 +BE_ARM 后止损线抬升至 max(动态线, 1.0×成本)
 BE_ARM = 1.06
+
+
 def make_be_sell(be_arm: float):
     def sell_be(positions, quotes_by_code):
         out = []
@@ -182,8 +188,7 @@ def make_be_sell(be_arm: float):
             if pos.get("be_armed"):
                 s = max(s, 1.0)
             if close <= cost * s:
-                out.append({"code": code, "rule": 1,
-                            "reason": f"①动态止损(be={bool(pos.get('be_armed'))} s={s:.3f})"})
+                out.append({"code": code, "rule": 1, "reason": f"①动态止损(be={bool(pos.get('be_armed'))} s={s:.3f})"})
                 continue
             armed = bool(pos.get("armed"))
             max_close = pos.get("max_close") or 0.0
@@ -199,7 +204,9 @@ def make_be_sell(be_arm: float):
             if q.get("bias") is not None and q["bias"] >= ve.BIAS_EXIT:
                 out.append({"code": code, "rule": 3, "reason": "③情绪修复"})
         return out
+
     return sell_be
+
 
 PLAN = [
     ({"TP_ARM": 1.10}, "A0: v3.1 生产基线"),
@@ -208,7 +215,6 @@ PLAN = [
     ({"TP_ARM": 1.10, "BIAS_SIDE_HI": 0.92, "Z_SIDE": -1.5}, "S1c: 0.92+z-1.5"),
     ({"TP_ARM": 1.10, "BIAS_SIDE_HI": 0.93}, "S1d: 侧门bias上限0.93"),
 ]
-SPECIAL = []
 
 results = []
 for p, label in PLAN:
@@ -217,7 +223,9 @@ for p, label in PLAN:
 # S3 一致性自检: BE_ARM=9.99 时自定义卖出必须与生产完全一致(保证复制语义无漂移)
 _chk = run({"TP_ARM": 1.10}, "自检: be_sell(BE=9.99)应等于基线", sell_fn=make_be_sell(9.99))
 base = results[0]
-assert abs(_chk["full"]["ann"] - base["full"]["ann"]) < 1e-9 and _chk["full"]["rounds"] == base["full"]["rounds"], "S3 自定义卖出与生产语义不一致, 实验无效!"
+assert abs(_chk["full"]["ann"] - base["full"]["ann"]) < 1e-9 and _chk["full"]["rounds"] == base["full"]["rounds"], (
+    "S3 自定义卖出与生产语义不一致, 实验无效!"
+)
 print("\n[自检通过] be_sell(BE=9.99) 与生产基线完全一致")
 
 results.append(run({"TP_ARM": 1.10}, "S2a: 惯犯冷却 2次120日/3次250日", bt_fn=bt_s2a))
@@ -225,14 +233,20 @@ results.append(run({"TP_ARM": 1.10}, "S2b: 惯犯冷却 2次起250日", bt_fn=bt
 results.append(run({"TP_ARM": 1.10}, "S3a: 保本止损 BE+6%", sell_fn=make_be_sell(1.06)))
 results.append(run({"TP_ARM": 1.10}, "S3b: 保本止损 BE+5%", sell_fn=make_be_sell(1.05)))
 results.append(run({"TP_ARM": 1.10, "BIAS_SIDE_HI": 0.92, "Z_SIDE": -1.5}, "X1: S1c+S2a 组合", bt_fn=bt_s2a))
-results.append(run({"TP_ARM": 1.10, "BIAS_SIDE_HI": 0.92, "Z_SIDE": -1.5}, "X2: S1c+S3a 组合", sell_fn=make_be_sell(1.06)))
+results.append(
+    run({"TP_ARM": 1.10, "BIAS_SIDE_HI": 0.92, "Z_SIDE": -1.5}, "X2: S1c+S3a 组合", sell_fn=make_be_sell(1.06))
+)
 
 print("\n\n==== 汇总表(按全段夏普排序) ====")
-print(f"{'方案':<22} {'全段夏普':>7} {'全段年化':>8} {'全段回撤':>8} {'训练夏普':>8} {'盲测夏普':>8} {'盲测年化':>8} {'往返':>4}")
+print(
+    f"{'方案':<22} {'全段夏普':>7} {'全段年化':>8} {'全段回撤':>8} {'训练夏普':>8} {'盲测夏普':>8} {'盲测年化':>8} {'往返':>4}"
+)
 for r in sorted(results, key=lambda x: -x["full"]["sharpe"]):
     tr = r["train"] or {}
     bl = r["blind"] or {}
-    print(f"{r['label']:<22} {r['full']['sharpe']:>7.2f} {r['full']['ann']:>7.2f}% {r['full']['maxdd']:>7.2f}% "
-          f"{tr.get('sharpe', 0):>8.2f} {bl.get('sharpe', 0):>8.2f} {bl.get('ann', 0):>7.2f}% {r['full']['rounds']:>4d}")
+    print(
+        f"{r['label']:<22} {r['full']['sharpe']:>7.2f} {r['full']['ann']:>7.2f}% {r['full']['maxdd']:>7.2f}% "
+        f"{tr.get('sharpe', 0):>8.2f} {bl.get('sharpe', 0):>8.2f} {bl.get('ann', 0):>7.2f}% {r['full']['rounds']:>4d}"
+    )
 
-print(f"\n总耗时 {time.time()-t0:.0f}s")
+print(f"\n总耗时 {time.time() - t0:.0f}s")

@@ -3,6 +3,7 @@
 止盈方式: fixed(tp) / trail(到+8%激活, 自最高点回落4%卖, 上限+30%)
 止损方式: fixed(s) / act(base,widen,tighten) / bias(dd,floor)
 """
+
 import bisect
 import sys
 import time
@@ -11,7 +12,7 @@ sys.path.insert(0, ".")
 
 from value import store
 from value.backtest import _metrics
-from value.config import BIAS_EXIT, IDLE_YIELD_PCT, MAX_SLOTS, TRADING_DAYS_PER_YEAR
+from value.config import BIAS_EXIT, IDLE_YIELD_PCT, MAX_SLOTS, RISK_FREE_PCT, TRADING_DAYS_PER_YEAR
 from value.engine import bias_series, build_pool, buy_signals, cooldown_active, is_pool_rebuild_day
 
 t0 = time.time()
@@ -39,10 +40,11 @@ for c, kl in kline.items():
             rng.append(None)
         cs.append(last)
     bias_by_code[c] = {d: b for d, b in zip(dates, bias_series(cs)) if b is not None}
-    act, win = {}, []
+    act = {}
+    win: list[float] = []
     for i, r in enumerate(rng):
-        if i >= 60 and rng[i - 60] is not None:
-            win.pop(bisect.bisect_left(win, rng[i - 60]))
+        if i >= 60 and (expired := rng[i - 60]) is not None:
+            win.pop(bisect.bisect_left(win, expired))
         if r is not None:
             bisect.insort(win, r)
         if r is None or len(win) < 30:
@@ -58,15 +60,21 @@ clip = lambda v, lo, hi: max(lo, min(hi, v))
 
 def run(stop: dict, tp_mode: str, tp: float, cd: int) -> dict:
     daily_factor = (1 + IDLE_YIELD_PCT / 100) ** (1 / TRADING_DAYS_PER_YEAR)
-    cash, positions, cooldown_until, pending = 1.0, {}, {}, []
+    cash = 1.0
+    positions: dict[str, dict] = {}
+    cooldown_until: dict[str, int] = {}
+    pending: list[dict] = []
     history, trade_log, pool = [], [], []
 
     def snap_as_of(code, d):
         kl = kline[code]
         price = kl[d]["close"] if d in kl else None
-        return {**snapshots[code], "price": price,
-                "mcap_yi": price * (snapshots[code].get("total_shares_yi") or 0) if price else None,
-                "pe_ttm": pe.get(code, {}).get(d)}
+        return {
+            **snapshots[code],
+            "price": price,
+            "mcap_yi": price * (snapshots[code].get("total_shares_yi") or 0) if price else None,
+            "pe_ttm": pe.get(code, {}).get(d),
+        }
 
     for idx, d in enumerate(dates):
         if is_pool_rebuild_day(dates, idx):
@@ -91,23 +99,43 @@ def run(stop: dict, tp_mode: str, tp: float, cd: int) -> dict:
                 if amount <= 0:
                     continue
                 cash -= amount
-                positions[code] = {"shares": amount / open_px, "cost": open_px, "buy_date": d,
-                                   "entry_bias": ev.get("entry_bias"), "armed": False, "max_close": 0.0}
+                positions[code] = {
+                    "shares": amount / open_px,
+                    "cost": open_px,
+                    "buy_date": d,
+                    "entry_bias": ev.get("entry_bias"),
+                    "armed": False,
+                    "max_close": 0.0,
+                }
                 trade_log.append({**ev, "price": open_px, "shares": amount / open_px, "amount": amount})
         cash *= daily_factor
-        equity = cash + sum(p["shares"] * (kline[c][d]["close"] if d in kline[c] else p["cost"]) for c, p in positions.items())
+        equity = cash + sum(
+            p["shares"] * (kline[c][d]["close"] if d in kline[c] else p["cost"]) for c, p in positions.items()
+        )
         invested = equity - cash
-        history.append({"date": d, "equity": round(equity, 6),
-                        "position_pct": round(invested / equity * 100, 1) if equity > 0 else 0.0, "cash": round(cash, 6)})
+        history.append(
+            {
+                "date": d,
+                "equity": round(equity, 6),
+                "position_pct": round(invested / equity * 100, 1) if equity > 0 else 0.0,
+                "cash": round(cash, 6),
+            }
+        )
         pool_codes = {pp["code"] for pp in pool}
         quotes = {}
         for c in pool_codes | set(positions):
             if d not in kline[c] or idx == 0 or dates[idx - 1] not in kline[c]:
                 continue
-            quotes[c] = {"code": c, "close": kline[c][d]["close"], "prev_close": kline[c][dates[idx - 1]]["close"],
-                         "bias": bias_by_code[c].get(d), "z": None, "pe_ttm": pe.get(c, {}).get(d),
-                         "industry": snapshots[c].get("industry", "")}
-        sells = []
+            quotes[c] = {
+                "code": c,
+                "close": kline[c][d]["close"],
+                "prev_close": kline[c][dates[idx - 1]]["close"],
+                "bias": bias_by_code[c].get(d),
+                "z": None,
+                "pe_ttm": pe.get(c, {}).get(d),
+                "industry": snapshots[c].get("industry", ""),
+            }
+        sells: list[dict] = []
         for code, pos in positions.items():
             q = quotes.get(code)
             if not q:
@@ -123,7 +151,9 @@ def run(stop: dict, tp_mode: str, tp: float, cd: int) -> dict:
                 hit = close <= cost * s
             else:  # bias
                 eb = pos.get("entry_bias")
-                hit = close <= cost * stop["floor"] or (eb is not None and q["bias"] is not None and q["bias"] <= eb - stop["dd"])
+                hit = close <= cost * stop["floor"] or (
+                    eb is not None and q["bias"] is not None and q["bias"] <= eb - stop["dd"]
+                )
             if hit:
                 rule, is_stop = 1, True
             # ② 止盈(固定 / 移动)
@@ -144,25 +174,45 @@ def run(stop: dict, tp_mode: str, tp: float, cd: int) -> dict:
             if rule:
                 sells.append({"code": code, "rule": rule, "is_stop": is_stop, "reason": ""})
         for s in sells:
-            pending.append({"date": d, "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None, "code": s["code"],
-                            "action": "SELL", "rule": s["rule"], "is_stop": s["is_stop"], "reason": s["reason"],
-                            "pnl_pct": round((quotes[s["code"]]["close"] / positions[s["code"]]["cost"] - 1) * 100, 2)})
+            pending.append(
+                {
+                    "date": d,
+                    "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None,
+                    "code": s["code"],
+                    "action": "SELL",
+                    "rule": s["rule"],
+                    "is_stop": s["is_stop"],
+                    "reason": s["reason"],
+                    "pnl_pct": round((quotes[s["code"]]["close"] / positions[s["code"]]["cost"] - 1) * 100, 2),
+                }
+            )
         selling = {s["code"] for s in sells}
         free = MAX_SLOTS - len(positions) + len(selling)
         cd_set = {c for c in cooldown_until if cooldown_active(cooldown_until, c, idx)}
         cands = [q for c, q in quotes.items() if c in pool_codes and c not in positions and c not in selling]
         for b in buy_signals(cands, free, cd_set):
-            pending.append({"date": d, "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None, "code": b["code"],
-                            "action": "BUY", "kind": b["kind"], "reason": b["reason"], "entry_bias": b["bias"],
-                            "amount": equity / MAX_SLOTS})
+            pending.append(
+                {
+                    "date": d,
+                    "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None,
+                    "code": b["code"],
+                    "action": "BUY",
+                    "kind": b["kind"],
+                    "reason": b["reason"],
+                    "entry_bias": b["bias"],
+                    "amount": equity / MAX_SLOTS,
+                }
+            )
         pending = [ev for ev in pending if ev["exec_date"] is not None]
-    return _metrics(history, trade_log, dates)
+    return _metrics(history, trade_log, dates, RISK_FREE_PCT)
 
 
 def show(tag, m):
     cal = round(m["annual_return_pct"] / abs(m["max_drawdown_pct"]), 2) if m["max_drawdown_pct"] < 0 else 0
-    print(f"{tag:<30} 累计{m['total_return_pct']:>8.1f}% 年化{m['annual_return_pct']:>6.2f}% 夏普{m['sharpe']:>5.2f} "
-          f"回撤{m['max_drawdown_pct']:>7.2f}% 胜率{m['win_rate_pct']:>5.1f}% 往返{m['round_count']:>4} 卡玛{cal:>5.2f}")
+    print(
+        f"{tag:<30} 累计{m['total_return_pct']:>8.1f}% 年化{m['annual_return_pct']:>6.2f}% 夏普{m['sharpe']:>5.2f} "
+        f"回撤{m['max_drawdown_pct']:>7.2f}% 胜率{m['win_rate_pct']:>5.1f}% 往返{m['round_count']:>4} 卡玛{cal:>5.2f}"
+    )
 
 
 A = {"mode": "act", "base": 0.92, "widen": 0.04, "tighten": 0.05}

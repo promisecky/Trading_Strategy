@@ -48,7 +48,7 @@ def test_no_lookahead_signal_uses_only_past():
     """防前视: 截断到区首确认日, 区首与首个加仓点不变(信号不依赖未来数据)。"""
     below = _below("F" * 5 + "T" * 6 + "F" * 10 + "T" * 4 + "F" * 30)
     eps = detect_episodes(below, confirm=3, gap=20)
-    st, en, tr = eps[0]
+    st, _en, tr = eps[0]
     cut = tr[0] + 1
     eps2 = detect_episodes(below[:cut], confirm=3, gap=20)
     assert eps2[0][0] == st
@@ -85,8 +85,9 @@ def test_run_portfolio_target30_hand_calc():
     eq = [1.0, 1.0, 1.3, 1.4, 1.4]
     bond = [2.0] * 5  # 恒 below → 不影响 TARGET30 卖出
     below = below_series(eq, bond)
-    m, trades, curve = run_portfolio(dates, eq, bond, below, [1], "TARGET30", lag=0,
-                                     alloc=1.0, above_run=above_run_series(below))
+    m, trades, _curve = run_portfolio(
+        dates, eq, bond, below, [1], "TARGET30", lag=0, alloc=1.0, above_run=above_run_series(below)
+    )
     assert len(trades) == 1
     assert trades[0]["entry_date"] == "d1" and trades[0]["sell_date"] == "d2"
     assert abs(trades[0]["ret_pct"] - 30.0) < 1e-6
@@ -101,8 +102,9 @@ def test_run_portfolio_idle_bond_accrual():
     eq = [10.0] * 4
     bond = [1.0, 1.01, 1.0201, 1.030301]
     below = [False] * 4
-    m, trades, curve = run_portfolio(dates, eq, bond, below, [], "EXIT_EPISODE", lag=0,
-                                     above_run=above_run_series(below), idle="bond")
+    _m, trades, curve = run_portfolio(
+        dates, eq, bond, below, [], "EXIT_EPISODE", lag=0, above_run=above_run_series(below), idle="bond"
+    )
     assert abs(curve[-1][1] - 1.030301) < 1e-9
     assert trades == []
 
@@ -113,7 +115,8 @@ def test_run_portfolio_alloc_cap_no_cash():
     eq = [1.0, 1.0, 1.1, 1.1]
     bond = [2.0] * 4
     below = below_series(eq, bond)
-    m, trades, _ = run_portfolio(dates, eq, bond, below, [0, 1], "HOLD250", lag=0,
-                                 alloc=1.0, above_run=above_run_series(below))
+    m, _trades, _ = run_portfolio(
+        dates, eq, bond, below, [0, 1], "HOLD250", lag=0, alloc=1.0, above_run=above_run_series(below)
+    )
     assert m["rounds"] == 0  # 未到期不平仓
     assert m["open"] == 1  # 第二个信号因无现金跳过

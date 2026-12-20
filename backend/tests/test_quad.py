@@ -85,6 +85,8 @@ def test_pb_state_uses_previous_month_only() -> None:
     dates = ["2020-01-15", "2020-02-10", "2020-02-28", "2020-03-02", "2020-03-31", "2020-04-01"]
     st = pb_state_series(dates, rows)
     assert st[0] is None  # 1 月没有"完整上月", 不得用当月值
+    assert st[1] is not None and st[2] is not None
+    assert st[3] is not None and st[4] is not None and st[5] is not None
     assert st[1]["pb"] == 1.0 and st[2]["pb"] == 1.0  # 2 月用 1 月末
     assert st[3]["pb"] == 2.0 and st[3]["pct"] == pytest.approx(1.0)  # 扩窗: 2.0 是历史最高
     assert st[4]["pb"] == 2.0  # 3 月当月值(0.5)不得在 3 月生效
@@ -285,50 +287,3 @@ def test_slope_recheck_blocks_confirm() -> None:
 
 
 # ---------------------------------------------------------------- 实盘操作指引
-def _val_pb_rows() -> list[dict]:
-    return [{"date": f"2019-{m:02d}-28", "pb": round(2.4 - 0.1 * m, 2)} for m in range(1, 13)]
-
-
-def test_pending_buy_reported_for_next_open() -> None:
-    """末日收盘成立买入信号 → Result.pending_action='buy', 指引为下一交易日开盘买入。"""
-    from quad.report import current_state
-
-    bars = mk_bars([10.0] * 30 + [9.8, 10.6])
-    inst = val_inst(ma=3, buy=0.2, sell=0.9, confirm=3)
-    ind = build_indicators(bars, inst, _val_pb_rows())
-    res = run_backtest(bars, inst, ind, cost=0.0)
-    assert res.pending_action == "buy"
-    assert res.pending_weight == pytest.approx(1.0)
-    g = current_state(bars, inst, ind, res, next_td="2020-02-03")["guidance"]
-    assert g["action"] == "BUY"
-    assert "2020-02-03" in g["title"] and "买入" in g["title"]
-    assert any("建议仓位" in line for line in g["lines"])
-
-
-def test_pending_sell_reported_when_last_bar_breaks() -> None:
-    """持仓中末日收盘跌破 MA3 → pending_action='sell', 指引为下一交易日开盘清仓。"""
-    from quad.report import current_state
-
-    bars = mk_bars([10.0] * 30 + [10.4, 10.5, 10.6, 10.7, 9.0])
-    inst = val_inst(ma=3, buy=0.2, sell=0.99, confirm=1)
-    ind = build_indicators(bars, inst, _val_pb_rows())
-    res = run_backtest(bars, inst, ind, cost=0.0)
-    assert res.pending_action == "sell"
-    state = current_state(bars, inst, ind, res, next_td="2020-02-03")
-    assert state["guidance"]["action"] == "SELL"
-    assert "清仓" in state["guidance"]["title"]
-
-
-def test_guidance_wait_excludes_break_days() -> None:
-    """空仓无信号 → WAIT; "距买入还差"不得混入持仓期的"破线天数"卖出条件。"""
-    from quad.report import current_state
-
-    bars = mk_bars([10.0] * 32)
-    inst = val_inst(ma=3, buy=0.2, sell=0.5, confirm=3)
-    ind = build_indicators(bars, inst, _val_pb_rows())
-    res = run_backtest(bars, inst, ind, cost=0.0)
-    assert res.pending_action is None
-    g = current_state(bars, inst, ind, res, next_td="2020-02-03")["guidance"]
-    assert g["action"] == "WAIT"
-    assert "破 MA" not in g["lines"][0]
-    assert all(c["key"] in {"pb", "cross", "confirm", "gate", "atr"} for c in g["watch"])

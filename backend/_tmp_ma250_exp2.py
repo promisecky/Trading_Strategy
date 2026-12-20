@@ -19,7 +19,7 @@ import random
 from dataclasses import replace
 
 from _tmp_ma250_backtest import Cfg, Result, load_canon, ma_series, run
-from _tmp_ma250_exp import MAIN, LIVE, bh_metrics, bh_row, header, name_of, row, sec
+from _tmp_ma250_exp import LIVE, MAIN, bh_row, header, name_of, row, sec
 
 CANON = load_canon()
 LONG = ["H00151", "H00015", "H00922", "H00824", "H00825", "H00300", "H00905", "510880", "510300"]
@@ -94,7 +94,7 @@ def target_stop_grid() -> None:
         line = f"+{tg * 100:.0f}%/-{hs * 100:.0f}%".ljust(16)
         for t in LONG:
             m = run(t, bars_of(t), Cfg(exit_rule="target", target=tg, hard_stop=hs, cost=0.0003)).metrics()
-            line += (f"{m['excess_cagr'] * 100:+.1f}pp".rjust(11) if m else "n/a".rjust(11))
+            line += f"{m['excess_cagr'] * 100:+.1f}pp".rjust(11) if m else "n/a".rjust(11)
         print("  " + line)
 
 
@@ -117,7 +117,7 @@ def signal_basis() -> None:
     for lab, cfg in variants[:3]:
         print(row(lab, run(LIVE, bars, cfg).metrics()))
     # 长历史上同样对比(指数无 raw/TR 之分, 用 510880 检验月度/年度分红影响)
-    print(f"\n  长历史同口径对照(510880, 年度分红, 19.7年真实OHLC):")
+    print("\n  长历史同口径对照(510880, 年度分红, 19.7年真实OHLC):")
     print(header())
     b880 = bars_of("510880")
     print(bh_row(run("510880", b880, base)))
@@ -131,8 +131,16 @@ def signal_basis() -> None:
         c_tr = [b["close"] for b in bb]
         c_raw = [b["raw_close"] for b in bb]
         ma_tr, ma_raw = ma_series(c_tr, 250), ma_series(c_raw, 250)
-        x_tr = {bb[i]["date"] for i in range(250, len(bb)) if ma_tr[i] and ma_tr[i - 1] and c_tr[i] < ma_tr[i] and c_tr[i - 1] >= ma_tr[i - 1]}
-        x_raw = {bb[i]["date"] for i in range(250, len(bb)) if ma_raw[i] and ma_raw[i - 1] and c_raw[i] < ma_raw[i] and c_raw[i - 1] >= ma_raw[i - 1]}
+        x_tr = {
+            bb[i]["date"]
+            for i in range(250, len(bb))
+            if ma_tr[i] and ma_tr[i - 1] and c_tr[i] < ma_tr[i] and c_tr[i - 1] >= ma_tr[i - 1]
+        }
+        x_raw = {
+            bb[i]["date"]
+            for i in range(250, len(bb))
+            if ma_raw[i] and ma_raw[i - 1] and c_raw[i] < ma_raw[i] and c_raw[i - 1] >= ma_raw[i - 1]
+        }
         print(f"\n  {tag}: TR口径跌破信号 {len(x_tr)} 个, 原始价口径 {len(x_raw)} 个, 交集 {len(x_tr & x_raw)} 个")
         only_raw = sorted(x_raw - x_tr)
         if only_raw:
@@ -150,15 +158,21 @@ def win_rate_illusion() -> None:
     ]:
         r = run(MAIN, bars, cfg)
         m = r.metrics()
-        print(f"\n  【{lab}】 {m['n_trades']}笔 胜率{m['win_rate'] * 100:.0f}% CAGR{m['cagr'] * 100:+.2f}% "
-              f"MDD{m['mdd'] * 100:.1f}% Sharpe{m['sharpe']:.2f} 平均持仓{m['avg_hold_days']:.0f}日")
-        print(f"  {'入场日':<12}{'出场日':<12}{'收益':>9}{'持仓d':>7}{'期间最大浮亏':>13}{'期间最大浮盈':>13}{'最长套牢(距入场最深)':>20}")
+        print(
+            f"\n  【{lab}】 {m['n_trades']}笔 胜率{m['win_rate'] * 100:.0f}% CAGR{m['cagr'] * 100:+.2f}% "
+            f"MDD{m['mdd'] * 100:.1f}% Sharpe{m['sharpe']:.2f} 平均持仓{m['avg_hold_days']:.0f}日"
+        )
+        print(
+            f"  {'入场日':<12}{'出场日':<12}{'收益':>9}{'持仓d':>7}{'期间最大浮亏':>13}{'期间最大浮盈':>13}{'最长套牢(距入场最深)':>20}"
+        )
         for t in r.trades:
             seg = closes[t.entry_i : t.exit_i + 1]
             trough = min(seg) / t.entry_px - 1 if seg else 0
             peak = max(seg) / t.entry_px - 1 if seg else 0
-            print(f"  {t.entry_date:<12}{t.exit_date:<12}{t.gross * 100:+8.2f}%{t.days:6d}d"
-                  f"{trough * 100:+12.1f}%{peak * 100:+12.1f}%   {t.reason[:22]}")
+            print(
+                f"  {t.entry_date:<12}{t.exit_date:<12}{t.gross * 100:+8.2f}%{t.days:6d}d"
+                f"{trough * 100:+12.1f}%{peak * 100:+12.1f}%   {t.reason[:22]}"
+            )
 
 
 # ---------------------------------------------------------------- E 显著性
@@ -170,7 +184,7 @@ def significance() -> None:
         closes = [b["close"] for b in bars]
         n = len(bars)
         ma = ma_series(closes, 250)
-        ev, last = [], -10**9
+        ev, last = [], -(10**9)
         for i in range(250, n - 1):
             if ma[i] and ma[i - 1] and closes[i] < ma[i] and closes[i - 1] >= ma[i - 1] and i - last >= 60:
                 ev.append(i)
@@ -206,9 +220,11 @@ def significance() -> None:
             means.sort()
             lo, hi = means[int(0.025 * B)], means[int(0.975 * B)]
             p = sum(1 for x in means if x >= mu_ev) / B
-            print(f"    T+{h:<4} 事件均值{mu_ev * 100:+7.2f}% (n={k}) | 无条件均值{mu_un * 100:+7.2f}% | "
-                  f"自助95%区间[{lo * 100:+.2f}%,{hi * 100:+.2f}%] | 单侧p={p:.3f} "
-                  f"{'→ 不显著' if p > 0.05 else '→ 显著'}")
+            print(
+                f"    T+{h:<4} 事件均值{mu_ev * 100:+7.2f}% (n={k}) | 无条件均值{mu_un * 100:+7.2f}% | "
+                f"自助95%区间[{lo * 100:+.2f}%,{hi * 100:+.2f}%] | 单侧p={p:.3f} "
+                f"{'→ 不显著' if p > 0.05 else '→ 显著'}"
+            )
 
 
 # ---------------------------------------------------------------- F 估值门控
@@ -238,14 +254,21 @@ def valuation_gate() -> None:
             continue
         first_pe = min(gm)
         print(f"\n  【{tag} {name_of(tag)}】 PE分位可用区间 {first_pe}~{max(gm)} ({len(gm)}日)")
-        for exit_lab, cfg in [("对称回穿MA250", Cfg(exit_rule="ma_cross_up", exit_ma=250)),
-                              ("止盈+10%+硬止损15%", Cfg(exit_rule="target", target=0.10, hard_stop=0.15))]:
+        for exit_lab, cfg in [
+            ("对称回穿MA250", Cfg(exit_rule="ma_cross_up", exit_ma=250)),
+            ("止盈+10%+硬止损15%", Cfg(exit_rule="target", target=0.10, hard_stop=0.15)),
+        ]:
             print(f"    出场={exit_lab}")
             print("    " + header())
             sub = [b for b in bars if b["date"] >= first_pe]
             print("    " + bh_row(run(tag, sub, replace(cfg, cost=0.0003))))
             print("    " + "-" * 100)
-            for gmax, lab in [(None, "无门控(全部信号)"), (0.5, "PE分位≤50%"), (0.3, "PE分位≤30%"), (0.15, "PE分位≤15%")]:
+            for gmax, lab in [
+                (None, "无门控(全部信号)"),
+                (0.5, "PE分位≤50%"),
+                (0.3, "PE分位≤30%"),
+                (0.15, "PE分位≤15%"),
+            ]:
                 c = replace(cfg, cost=0.0003, start=first_pe)
                 if gmax is not None:
                     c = replace(c, gate_map=gm, gate_max=gmax)

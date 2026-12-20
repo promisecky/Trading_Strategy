@@ -64,9 +64,7 @@ def _margin_detail(margin_rows, date, window, min_pts):
     i = bisect.bisect_right(dates, date) - 1
     if i < 0:
         return None
-    det = percentile_detail(
-        dates, [r.get("fin_balance_yi") for r in margin_rows], window, min_pts, dates[i]
-    )
+    det = percentile_detail(dates, [r.get("fin_balance_yi") for r in margin_rows], window, min_pts, dates[i])
     if det is not None:
         det = {**det, "asof_date": dates[i]}
     return det

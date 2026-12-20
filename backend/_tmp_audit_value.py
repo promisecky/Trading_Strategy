@@ -1,4 +1,7 @@
 """对抗性审计: 价值回归回测收益/数据准确性/新鲜度 (只读, 不写库)。"""
+
+from __future__ import annotations
+
 import json
 import os
 import pickle
@@ -6,19 +9,24 @@ import sqlite3
 import sys
 import time
 import urllib.request
-from collections import Counter
 
 os.environ["VALUE_NO_PREWARM"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from base.config import DB_PATH  # noqa: E402
-from base.store.calendar_repo import get_trade_days  # noqa: E402
-from value import store  # noqa: E402
-from value.config import (  # noqa: E402
-    COST_COMMISSION_BP, IDLE_FUND_CODE, IDLE_YIELD_PCT, SCHEMA_VERSION,
-    STAMP_TAX_BP_LEGACY, STAMP_TAX_BP_NEW, STAMP_TAX_CUT_DATE, TRADING_DAYS_PER_YEAR,
+from base.config import DB_PATH
+from base.store.calendar_repo import get_trade_days
+from value import store
+from value.backtest import run_backtest
+from value.config import (
+    COST_COMMISSION_BP,
+    IDLE_FUND_CODE,
+    IDLE_YIELD_PCT,
+    SCHEMA_VERSION,
+    STAMP_TAX_BP_LEGACY,
+    STAMP_TAX_BP_NEW,
+    STAMP_TAX_CUT_DATE,
+    TRADING_DAYS_PER_YEAR,
 )
-from value.backtest import run_backtest  # noqa: E402
 
 T0 = time.time()
 conn = sqlite3.connect(str(DB_PATH))
@@ -47,10 +55,13 @@ pool_date, pool = store.latest_pool()
 P(f"最新池重建日 = {pool_date} 池内 {len(pool)} 只")
 lag_set = set(lag)
 P(f"落后个股 ∩ 当前池 = {sorted(lag_set & {p['code'] for p in pool})}")
-st_json = json.load(open(DB_PATH.parent / "value_state.json", encoding="utf-8"))
+with open(DB_PATH.parent / "value_state.json", encoding="utf-8") as input_file:
+    st_json = json.load(input_file)
 fp_now = f"s{SCHEMA_VERSION}|{gmax}|{len(latest)}|{pool_date or ''}|m{len(missing_adj)}"
-P(f"value_state.json 指纹匹配={st_json.get('fp') == fp_now} rules={st_json.get('rules')} "
-  f"state.last_date={st_json.get('state', {}).get('last_date')}")
+P(
+    f"value_state.json 指纹匹配={st_json.get('fp') == fp_now} rules={st_json.get('rules')} "
+    f"state.last_date={st_json.get('state', {}).get('last_date')}"
+)
 
 # ================= 2. 数据质量 =================
 P("=" * 70)
@@ -60,7 +71,9 @@ q = conn.execute(
     "AND aopen>0 AND aclose>0 AND ahigh>0 AND alow>0 AND high>=low AND ahigh>=alow)"
 ).fetchone()["n"]
 P(f"非正价/高低倒挂脏行: {q}")
-q = conn.execute("SELECT COUNT(*) n FROM (SELECT code,date,COUNT(*) c FROM value_kline GROUP BY 1,2 HAVING c>1)").fetchone()["n"]
+q = conn.execute(
+    "SELECT COUNT(*) n FROM (SELECT code,date,COUNT(*) c FROM value_kline GROUP BY 1,2 HAVING c>1)"
+).fetchone()["n"]
 P(f"重复(code,date): {q}")
 q = conn.execute("SELECT COUNT(*) n FROM value_kline WHERE aopen IS NULL OR aclose IS NULL").fetchone()["n"]
 P(f"缺HFQ行数: {q}")
@@ -68,7 +81,10 @@ P(f"缺HFQ行数: {q}")
 cal = {r["date"] for r in conn.execute("SELECT DISTINCT date FROM value_kline WHERE date>=?", ("2025-01-01",))}
 gap_report = []
 for p in pool:
-    have = {r["date"] for r in conn.execute("SELECT date FROM value_kline WHERE code=? AND date>=?", (p["code"], "2025-01-01"))}
+    have = {
+        r["date"]
+        for r in conn.execute("SELECT date FROM value_kline WHERE code=? AND date>=?", (p["code"], "2025-01-01"))
+    }
     miss = sorted(cal - have)
     if miss:
         gap_report.append((p["code"], len(miss), miss[:3], miss[-3:]))
@@ -110,6 +126,9 @@ try:
         if len(f) > 4:
             code, ext_px = f[2], float(f[3])
             row = store.last_price_row(code)
+            if not row or not ext_px:
+                P(f"   {code} 缺少可比较价格")
+                continue
             ok = abs(ext_px - row[1]) / ext_px < 0.002
             P(f"   {code} 外部现价={ext_px} 库内{row[0]}收盘={row[1]} 一致={ok}")
 except Exception as e:
@@ -140,14 +159,16 @@ if inp is None:
             snaps[c] = s
         pe[c] = store.get_pe(c)
     inp = {"codes": codes, "kline": kline, "dates": dates, "snapshots": snaps, "pe": pe}
-    P(f"   输入集: 现读DB ({time.time()-t:.0f}s)")
+    P(f"   输入集: 现读DB ({time.time() - t:.0f}s)")
 
 dates = inp["dates"]
 kline = inp["kline"]
 fund = kline.get(IDLE_FUND_CODE, {})
-idle_close = {dd: (row.get("aclose") if isinstance(row, dict) else row["aclose"]) for dd, row in fund.items()}
-idle_close = {dd: v for dd, v in idle_close.items() if v}
-res = run_backtest(dates, kline, inp["snapshots"], inp["pe"], IDLE_YIELD_PCT, idle_close=idle_close or None, start="2018-01-01")
+raw_idle_close = {dd: (row.get("aclose") if isinstance(row, dict) else row["aclose"]) for dd, row in fund.items()}
+idle_close = {dd: v for dd, v in raw_idle_close.items() if v}
+res = run_backtest(
+    dates, kline, inp["snapshots"], inp["pe"], IDLE_YIELD_PCT, idle_close=idle_close or None, start="2018-01-01"
+)
 hist, trades, metrics = res["history"], res["trade_log"], res["metrics"]
 P(f"   区间 {hist[0]['date']} ~ {hist[-1]['date']}  metrics={metrics}")
 
@@ -170,7 +191,9 @@ for t in trades:
         b = buy_by_code.pop(t["code"], None)
         if b:
             br = COST_COMMISSION_BP / 1e4
-            sr = (COST_COMMISSION_BP + (STAMP_TAX_BP_NEW if t["exec_date"] >= STAMP_TAX_CUT_DATE else STAMP_TAX_BP_LEGACY)) / 1e4
+            sr = (
+                COST_COMMISSION_BP + (STAMP_TAX_BP_NEW if t["exec_date"] >= STAMP_TAX_CUT_DATE else STAMP_TAX_BP_LEGACY)
+            ) / 1e4
             aopen_b = kline[b["code"]][b["exec_date"]]["aopen"]
             aopen_s = row["aopen"]
             net = b["amount"] * (1 - br) * (aopen_s / aopen_b) * (1 - sr)
@@ -179,13 +202,13 @@ for t in trades:
             if abs(round((net / b["amount"] - 1) * 100, 2) - t["pnl_pct"]) > 0.011:
                 errs.append(f"pnl_pct不复现: {t}")
 P(f"   5a 交易执行/成本/实现盈亏复现: {'OK' if not errs else f'{len(errs)}处异常'}")
-for e in errs[:5]:
-    P("      ", e)
+for err in errs[:5]:
+    P("      ", err)
 
 # 5b 现金+权益恒等式逐日重演
 errs2 = []
 daily_factor = (1 + IDLE_YIELD_PCT / 100) ** (1 / TRADING_DAYS_PER_YEAR)
-cf = {c: {} for c in kline}
+cf: dict[str, dict[str, float | None]] = {c: {} for c in kline}
 for c, kl in kline.items():
     last = None
     for dd in dates:
@@ -195,18 +218,20 @@ for c, kl in kline.items():
         cf[c][dd] = last
 cash = 1.0
 pos = {}
-by_exec = {}
+by_exec: dict[str, list[dict]] = {}
 for t in trades:
     by_exec.setdefault(t["exec_date"], []).append(t)
 si = didx[hist[0]["date"]]
 for i, dd in enumerate(dates[si:], start=0):
-    for t in by_exec.get(dd, []):
-        if t["action"] == "BUY":
-            cash -= t["amount"]
-            pos[t["code"]] = t["amount"] * (1 - COST_COMMISSION_BP / 1e4) / kline[t["code"]][dd]["aopen"]
+    for execution in by_exec.get(dd, []):
+        if execution["action"] == "BUY":
+            cash -= execution["amount"]
+            pos[execution["code"]] = (
+                execution["amount"] * (1 - COST_COMMISSION_BP / 1e4) / kline[execution["code"]][dd]["aopen"]
+            )
         else:
-            cash += t["net_proceeds"]
-            pos.pop(t["code"], None)
+            cash += execution["net_proceeds"]
+            pos.pop(execution["code"], None)
     grew = False
     cur, prev = idle_close.get(dd), (idle_close.get(dates[didx[dd] - 1]) if didx[dd] > 0 else None)
     if cur and prev:
@@ -221,8 +246,8 @@ for i, dd in enumerate(dates[si:], start=0):
     if abs(eq - h["equity"]) > 1e-4:
         errs2.append(f"权益恒等式破 {dd}: 重演{eq:.6f} vs 回测{h['equity']}")
 P(f"   5b 逐日现金/权益恒等式({len(hist)}天): {'OK' if not errs2 else f'{len(errs2)}处异常'}")
-for e in errs2[:5]:
-    P("      ", e)
+for err in errs2[:5]:
+    P("      ", err)
 
 # 5c 池纪律: 买入必须属于信号日生效池
 rebuilds = res["pool_rebuilds"]
@@ -236,7 +261,9 @@ for t in trades:
     eff = [s for d, s in pool_at if d <= t["date"]]
     if not eff or t["code"] not in eff[-1]:
         errs3.append(f"买入不在生效池: {t['code']} {t['date']}")
-qdays = [dd for dd in dates if int(dd[5:7]) in (1, 4, 7, 10) and (dd == dates[0] or dates[didx[dd] - 1][5:7] != dd[5:7])]
+qdays = [
+    dd for dd in dates if int(dd[5:7]) in (1, 4, 7, 10) and (dd == dates[0] or dates[didx[dd] - 1][5:7] != dd[5:7])
+]
 if [rb["date"] for rb in rebuilds] != [dd for dd in qdays if dd >= hist[0]["date"]]:
     errs3.append("池重建日 ≠ 季度首交易日序列")
 P(f"   5c 池纪律/季度重建({len(rebuilds)}次): {'OK' if not errs3 else errs3[:3]}")
@@ -250,36 +277,21 @@ rf_d = 2.0 / 100 / TRADING_DAYS_PER_YEAR
 ex = [r - rf_d for r in rets]
 m = sum(ex) / len(ex)
 v = sum((x - m) ** 2 for x in ex) / len(ex)
-sharpe = m / v ** 0.5 * TRADING_DAYS_PER_YEAR ** 0.5
+sharpe = m / v**0.5 * TRADING_DAYS_PER_YEAR**0.5
 peak, mdd = eq[0], 0.0
 for x in eq:
     peak = max(peak, x)
     mdd = min(mdd, x / peak - 1)
 sells = [t for t in trades if t["action"] == "SELL"]
 wr = sum(1 for t in sells if (t.get("pnl_pct") or 0) > 0) / len(sells) * 100
-P(f"   5d 独立复算: 年化{ann*100:.2f}% 夏普{sharpe:.2f} 最大回撤{mdd*100:.2f}% 胜率{wr:.1f}% "
-  f"| 回测器: 年化{metrics['annual_return_pct']}% 夏普{metrics['sharpe']} 回撤{metrics['max_drawdown_pct']}% 胜率{metrics['win_rate_pct']}%")
+P(
+    f"   5d 独立复算: 年化{ann * 100:.2f}% 夏普{sharpe:.2f} 最大回撤{mdd * 100:.2f}% 胜率{wr:.1f}% "
+    f"| 回测器: 年化{metrics['annual_return_pct']}% 夏普{metrics['sharpe']} 回撤{metrics['max_drawdown_pct']}% 胜率{metrics['win_rate_pct']}%"
+)
 
-# 5e 落后个股对回测/持仓的影响
-lag_in_universe = sorted(lag_set & set(inp["codes"]))
-P(f"   5e 落后个股仍在回测宇宙: {lag_in_universe}")
-P(f"   末日持仓: { {c: round(p['cash_in'], 3) for c, p in res['final']['positions'].items()} }")
-P(f"   末日持仓∩落后: {sorted(set(res['final']['positions']) & lag_set)}")
-P(f"   blocked(涨跌停/停牌拒单) {len(res['blocked'])} 笔")
+from _tmp_audit_live import compare_live
 
-# ================= 6. 与在线接口对比 =================
-P("=" * 70)
-P("6. 在线接口 /api/value/backtest 对比")
-try:
-    with urllib.request.urlopen("http://127.0.0.1:8001/api/value/backtest?start=2018-01-01", timeout=120) as r:
-        live = json.load(r)
-    lm = live.get("metrics") or {}
-    P(f"   在线 metrics: 年化{lm.get('annual_return_pct')}% 夏普{lm.get('sharpe')} 回撤{lm.get('max_drawdown_pct')}% "
-      f"胜率{lm.get('win_rate_pct')}% round={lm.get('round_count')} | 末日期={live.get('last_date') or (live.get('history') or [{}])[-1].get('date')}")
-    same = all(abs(lm.get(k, 0) - metrics[k]) < 0.011 for k in ("annual_return_pct", "sharpe", "max_drawdown_pct", "win_rate_pct"))
-    P(f"   在线 vs 本次重跑一致: {same}")
-except Exception as e:
-    P(f"   在线接口对比失败: {type(e).__name__} {e}")
+compare_live(metrics, res, lag_set, inp)
 
 P("=" * 70)
-P(f"审计完成, 耗时 {time.time()-T0:.0f}s")
+P(f"审计完成, 耗时 {time.time() - T0:.0f}s")

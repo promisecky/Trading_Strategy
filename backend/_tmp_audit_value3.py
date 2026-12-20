@@ -1,4 +1,5 @@
 """对抗性审计 round3: 仿射 hfq(分红持现口径) vs 乘除红利再投资 TR 的反事实回测对比。"""
+
 import os
 import pickle
 import sys
@@ -9,12 +10,12 @@ import numpy as np
 os.environ["VALUE_NO_PREWARM"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from base.config import DB_PATH  # noqa: E402
-from value import store  # noqa: E402
-from value.config import IDLE_FUND_CODE, IDLE_YIELD_PCT  # noqa: E402
-from value.backtest import run_backtest  # noqa: E402
-from value.engine import bias_series  # noqa: E402
-from value.kline_view import KlineView  # noqa: E402
+from base.config import DB_PATH
+from value import store
+from value.backtest import run_backtest
+from value.config import IDLE_FUND_CODE, IDLE_YIELD_PCT
+from value.engine import bias_series
+from value.kline_view import KlineView
 
 P = print
 with open(DB_PATH.parent / "value_inputs.pkl", "rb") as f:
@@ -43,7 +44,7 @@ for p in pool:
     big = [(r, h) for r, h in zip(rr, hr) if abs(r) > 0.005]
     ks[c] = np.median([h / r for r, h in big]) if big else float("nan")
 for p in pool:
-    P(f"   {p['code']} {snaps[p['code']].get('name',''):　<6} k={ks[p['code']]:.3f}")
+    P(f"   {p['code']} {snaps[p['code']].get('name', ''):　<6} k={ks[p['code']]:.3f}")
 
 # ---- 2. 重建乘除红利再投资 TR 序列 ----
 P("=" * 70)
@@ -64,19 +65,39 @@ for c, kl in kline.items():
             prev_close = kl[ds[i - 1]]["close"]
             if prev_close and prev_close > 0:
                 F *= 1 + exd[d] / prev_close
-        arr[i] = [row["open"], row["close"], row["high"], row["low"],
-                  row["open"] * F, row["close"] * F, row["high"] * F, row["low"] * F]
+        arr[i] = [
+            row["open"],
+            row["close"],
+            row["high"],
+            row["low"],
+            row["open"] * F,
+            row["close"] * F,
+            row["high"] * F,
+            row["low"] * F,
+        ]
     new_kline[c] = KlineView(ds, arr)
 
-res_old = run_backtest(dates, kline, snaps, inp["pe"], IDLE_YIELD_PCT, idle_close=idle_close or None, start="2018-01-01")
-res_new = run_backtest(dates, new_kline, snaps, inp["pe"], IDLE_YIELD_PCT, idle_close=idle_close or None, start="2018-01-01")
+res_old = run_backtest(
+    dates, kline, snaps, inp["pe"], IDLE_YIELD_PCT, idle_close=idle_close or None, start="2018-01-01"
+)
+res_new = run_backtest(
+    dates, new_kline, snaps, inp["pe"], IDLE_YIELD_PCT, idle_close=idle_close or None, start="2018-01-01"
+)
 mo, mn = res_old["metrics"], res_new["metrics"]
-P(f"   生产口径(腾讯仿射hfq): 年化{mo['annual_return_pct']}% 夏普{mo['sharpe']} 回撤{mo['max_drawdown_pct']}% "
-  f"胜率{mo['win_rate_pct']}% 往返{mo['round_count']} 总收益{mo['total_return_pct']}%")
-P(f"   反事实(红利再投资TR) : 年化{mn['annual_return_pct']}% 夏普{mn['sharpe']} 回撤{mn['max_drawdown_pct']}% "
-  f"胜率{mn['win_rate_pct']}% 往返{mn['round_count']} 总收益{mn['total_return_pct']}%")
+P(
+    f"   生产口径(腾讯仿射hfq): 年化{mo['annual_return_pct']}% 夏普{mo['sharpe']} 回撤{mo['max_drawdown_pct']}% "
+    f"胜率{mo['win_rate_pct']}% 往返{mo['round_count']} 总收益{mo['total_return_pct']}%"
+)
+P(
+    f"   反事实(红利再投资TR) : 年化{mn['annual_return_pct']}% 夏普{mn['sharpe']} 回撤{mn['max_drawdown_pct']}% "
+    f"胜率{mn['win_rate_pct']}% 往返{mn['round_count']} 总收益{mn['total_return_pct']}%"
+)
 to, tn = res_old["trade_log"], res_new["trade_log"]
-same = sum(1 for a, b in zip(to, tn) if a["code"] == b["code"] and a["exec_date"] == b["exec_date"] and a["action"] == b["action"])
+same = sum(
+    1
+    for a, b in zip(to, tn)
+    if a["code"] == b["code"] and a["exec_date"] == b["exec_date"] and a["action"] == b["action"]
+)
 P(f"   交易序列重合: {same}/{max(len(to), len(tn))} 笔")
 
 # ---- 3. 末日 bias 三口径对比 (池内) ----
@@ -96,6 +117,6 @@ for p in pool[:10]:
         cf_n.append(ln)
         cf_r.append(lr)
     bo, bn, br = bias_series(cf_o)[idx], bias_series(cf_n)[idx], bias_series(cf_r)[idx]
-    f = lambda v: "  None" if v is None else f"{v:7.3f}"
-    P(f"   {c} {snaps[c].get('name',''):　<6} hfq{f(bo)} TR{f(bn)} RAW{f(br)}")
+    fmt_bias = lambda v: "  None" if v is None else f"{v:7.3f}"
+    P(f"   {c} {snaps[c].get('name', ''):　<6} hfq{fmt_bias(bo)} TR{fmt_bias(bn)} RAW{fmt_bias(br)}")
 P("=" * 70)

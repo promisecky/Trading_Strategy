@@ -5,7 +5,9 @@ A 幅度自适应: stop = base - widen*quiet + tighten*heavy
 B 论点止损:   bias ≤ 入场bias - dd 或 硬底 floor
 C 混合:       (bias恶化 且 放量) 或 硬底
 """
-import statistics
+
+from __future__ import annotations
+
 import sys
 import time
 
@@ -18,13 +20,13 @@ from value.config import (
     COOLDOWN_DAYS,
     IDLE_YIELD_PCT,
     MAX_SLOTS,
-    POOL_MONTHS,
-    TAKE_PROFIT,
+    RISK_FREE_PCT,
     TRADING_DAYS_PER_YEAR,
 )
-from value.engine import bias_series, build_pool, buy_signals, cooldown_active, is_pool_rebuild_day, sell_signals
+from value.engine import bias_series, build_pool, buy_signals, cooldown_active, is_pool_rebuild_day
 
 t0 = time.time()
+TAKE_PROFIT = 1.10  # 旧版 v1 固定止盈，与 _tmp_walkforward 的 fixed110 对照一致
 counts = store.kline_row_counts()
 codes = sorted(c for c in counts if counts[c] > 0)
 kline = {c: store.get_kline(c) for c in codes}
@@ -96,8 +98,12 @@ def run_backtest_dyn(stop_mode: str, p: dict) -> dict:
         kl = kline[code]
         price = kl[d]["close"] if d in kl else None
         shares_yi = snapshots[code].get("total_shares_yi") or 0
-        return {**snapshots[code], "price": price, "mcap_yi": price * shares_yi if price else None,
-                "pe_ttm": pe.get(code, {}).get(d)}
+        return {
+            **snapshots[code],
+            "price": price,
+            "mcap_yi": price * shares_yi if price else None,
+            "pe_ttm": pe.get(code, {}).get(d),
+        }
 
     for idx, d in enumerate(dates):
         if is_pool_rebuild_day(dates, idx):
@@ -123,8 +129,7 @@ def run_backtest_dyn(stop_mode: str, p: dict) -> dict:
                     continue
                 shares = amount / open_px
                 cash -= amount
-                positions[code] = {"shares": shares, "cost": open_px, "buy_date": d,
-                                   "entry_bias": ev.get("entry_bias")}
+                positions[code] = {"shares": shares, "cost": open_px, "buy_date": d, "entry_bias": ev.get("entry_bias")}
                 trade_log.append({**ev, "price": open_px, "shares": shares, "amount": amount})
         cash *= daily_factor
         equity = cash
@@ -132,21 +137,30 @@ def run_backtest_dyn(stop_mode: str, p: dict) -> dict:
             px = kline[c][d]["close"] if d in kline[c] else pos["cost"]
             equity += pos["shares"] * px
         invested = equity - cash
-        history.append({"date": d, "equity": round(equity, 6),
-                        "position_pct": round(invested / equity * 100, 1) if equity > 0 else 0.0,
-                        "cash": round(cash, 6)})
+        history.append(
+            {
+                "date": d,
+                "equity": round(equity, 6),
+                "position_pct": round(invested / equity * 100, 1) if equity > 0 else 0.0,
+                "cash": round(cash, 6),
+            }
+        )
         pool_codes = {pp["code"] for pp in pool}
         quotes: dict[str, dict] = {}
         for c in pool_codes | set(positions):
             if d not in kline[c] or idx == 0 or dates[idx - 1] not in kline[c]:
                 continue
-            quotes[c] = {"code": c, "close": kline[c][d]["close"],
-                         "prev_close": kline[c][dates[idx - 1]]["close"],
-                         "bias": bias_by_code[c].get(d), "z": None,
-                         "pe_ttm": pe.get(c, {}).get(d),
-                         "industry": snapshots[c].get("industry", "")}
+            quotes[c] = {
+                "code": c,
+                "close": kline[c][d]["close"],
+                "prev_close": kline[c][dates[idx - 1]]["close"],
+                "bias": bias_by_code[c].get(d),
+                "z": None,
+                "pe_ttm": pe.get(c, {}).get(d),
+                "industry": snapshots[c].get("industry", ""),
+            }
         # ---- 卖出: ②③用系统规则, ①动态 ----
-        sells = []
+        sells: list[dict] = []
         for code, pos in positions.items():
             q = quotes.get(code)
             if not q:
@@ -168,7 +182,9 @@ def run_backtest_dyn(stop_mode: str, p: dict) -> dict:
                     hit = close <= cost * s
                 elif stop_mode == "bias":
                     eb = pos.get("entry_bias")
-                    hit = (eb is not None and q["bias"] is not None and q["bias"] <= eb - p["dd"]) or close <= cost * p["floor"]
+                    hit = (eb is not None and q["bias"] is not None and q["bias"] <= eb - p["dd"]) or close <= cost * p[
+                        "floor"
+                    ]
                 elif stop_mode == "hybrid":
                     eb = pos.get("entry_bias")
                     hit = close <= cost * p["floor"] or (
@@ -179,28 +195,48 @@ def run_backtest_dyn(stop_mode: str, p: dict) -> dict:
                 if hit:
                     rule, is_stop = 1, True
             if rule:
-                sells.append({"code": code, "rule": rule, "is_stop": is_stop,
-                              "reason": f"dyn({stop_mode})" if rule == 1 else ""})
+                sells.append(
+                    {"code": code, "rule": rule, "is_stop": is_stop, "reason": f"dyn({stop_mode})" if rule == 1 else ""}
+                )
         for s in sells:
-            pending.append({"date": d, "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None,
-                            "code": s["code"], "action": "SELL", "rule": s["rule"],
-                            "is_stop": s["is_stop"], "reason": s["reason"],
-                            "pnl_pct": round((quotes[s["code"]]["close"] / positions[s["code"]]["cost"] - 1) * 100, 2)})
+            pending.append(
+                {
+                    "date": d,
+                    "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None,
+                    "code": s["code"],
+                    "action": "SELL",
+                    "rule": s["rule"],
+                    "is_stop": s["is_stop"],
+                    "reason": s["reason"],
+                    "pnl_pct": round((quotes[s["code"]]["close"] / positions[s["code"]]["cost"] - 1) * 100, 2),
+                }
+            )
         selling = {s["code"] for s in sells}
         free_slots = MAX_SLOTS - len(positions) + len(selling)
         cd_set = {c for c in cooldown_until if cooldown_active(cooldown_until, c, idx)}
         cands = [q for c, q in quotes.items() if c in pool_codes and c not in positions and c not in selling]
         for b in buy_signals(cands, free_slots, cd_set):
-            pending.append({"date": d, "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None,
-                            "code": b["code"], "action": "BUY", "kind": b["kind"], "reason": b["reason"],
-                            "entry_bias": b["bias"], "amount": equity / MAX_SLOTS})
+            pending.append(
+                {
+                    "date": d,
+                    "exec_date": dates[idx + 1] if idx + 1 < len(dates) else None,
+                    "code": b["code"],
+                    "action": "BUY",
+                    "kind": b["kind"],
+                    "reason": b["reason"],
+                    "entry_bias": b["bias"],
+                    "amount": equity / MAX_SLOTS,
+                }
+            )
         pending = [ev for ev in pending if ev["exec_date"] is not None]
-    return _metrics(history, trade_log, dates)
+    return _metrics(history, trade_log, dates, RISK_FREE_PCT)
 
 
 def show(tag, m):
-    print(f"{tag:<26} 累计{m['total_return_pct']:>8.1f}% 年化{m['annual_return_pct']:>6.2f}% 夏普{m['sharpe']:>5.2f} "
-          f"回撤{m['max_drawdown_pct']:>7.2f}% 胜率{m['win_rate_pct']:>5.1f}% 往返{m['round_count']:>4} 利用率{m['utilization_pct']:>5.1f}%")
+    print(
+        f"{tag:<26} 累计{m['total_return_pct']:>8.1f}% 年化{m['annual_return_pct']:>6.2f}% 夏普{m['sharpe']:>5.2f} "
+        f"回撤{m['max_drawdown_pct']:>7.2f}% 胜率{m['win_rate_pct']:>5.1f}% 往返{m['round_count']:>4} 利用率{m['utilization_pct']:>5.1f}%"
+    )
 
 
 show("基线 固定0.88", run_backtest_dyn("fixed", {"s": 0.88}))
@@ -209,8 +245,10 @@ print("--- A 幅度自适应 ---")
 for base in (0.88, 0.92):
     for widen in (0.04, 0.08):
         for tighten in (0.0, 0.05):
-            show(f"A b{base:.2f} w{widen:.2f} t{tighten:.2f}",
-                 run_backtest_dyn("act", {"base": base, "widen": widen, "tighten": tighten}))
+            show(
+                f"A b{base:.2f} w{widen:.2f} t{tighten:.2f}",
+                run_backtest_dyn("act", {"base": base, "widen": widen, "tighten": tighten}),
+            )
 print("--- B 论点止损(bias恶化+硬底) ---")
 for dd in (0.08, 0.10, 0.12):
     for floor in (0.80, 0.85):

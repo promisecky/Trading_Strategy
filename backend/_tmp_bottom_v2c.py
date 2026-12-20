@@ -1,5 +1,6 @@
 # mypy: ignore-errors
 """寻底 v2c: PE 滚动10年分位的公平测试(独立策略/混合卖点/买门控)。"""
+
 from __future__ import annotations
 
 import bisect
@@ -9,8 +10,8 @@ import sys
 from collections import deque
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _tmp_bottom_cross import CACHE, build_norm, detect_episodes  # noqa: E402
-from _tmp_bottom_v2 import load_extra, run2, show  # noqa: E402
+from _tmp_bottom_cross import CACHE, build_norm, detect_episodes
+from _tmp_bottom_v2 import load_extra, run2, show
 
 WIN = 2500  # 滚动10年交易日窗
 
@@ -59,7 +60,8 @@ def pe_pct_roll(dates, pe_map, win=WIN):
 
 
 def main():
-    base = json.load(open(CACHE, encoding="utf-8"))
+    with open(CACHE, encoding="utf-8") as input_file:
+        base = json.load(input_file)
     extra = load_extra()
     dates, eq, bond = build_norm(base, "2006-12-29")
     below = [e < b for e, b in zip(eq, bond)]
@@ -75,10 +77,12 @@ def main():
     last = dates[-1]
     win10 = f"{int(last[:4]) - 10}{last[4:]}"
     vals = [p for p in pep if p is not None]
-    print(f"PE滚动10年分位: 覆盖 {len(vals)}/{len(dates)} 天; 近10年min/med/max = "
-          f"{min(p for p, d in zip(pep, dates) if p is not None and d >= win10):.0f}/"
-          f"{sorted(p for p, d in zip(pep, dates) if p is not None and d >= win10)[len(vals) // 2]:.0f}/"
-          f"{max(p for p, d in zip(pep, dates) if p is not None and d >= win10):.0f}")
+    print(
+        f"PE滚动10年分位: 覆盖 {len(vals)}/{len(dates)} 天; 近10年min/med/max = "
+        f"{min(p for p, d in zip(pep, dates) if p is not None and d >= win10):.0f}/"
+        f"{sorted(p for p, d in zip(pep, dates) if p is not None and d >= win10)[len(vals) // 2]:.0f}/"
+        f"{max(p for p, d in zip(pep, dates) if p is not None and d >= win10):.0f}"
+    )
 
     # PE 状态区: roll分位<=25 为低估区, gap=60 合并
     pe_state = [p is not None and p <= 25 for p in pep]
@@ -118,15 +122,39 @@ def main():
     print("\n== PE滚动分位独立策略 (PE区买入, PE分位>=阈值卖) ==")
     for sell_pe in (75, 85, 95):
         for tag, st in (("近10年", win10), ("全期", dates[0])):
-            m, tr, _ = run2(dates, eq, bond, below, tr_pe, start=st, above_run=ar_pe,
-                            gap=10 ** 9, rule="PE_PCTL", pe_thr=sell_pe, R=R, pe_pct=pep)
+            m, _tr, _ = run2(
+                dates,
+                eq,
+                bond,
+                below,
+                tr_pe,
+                start=st,
+                above_run=ar_pe,
+                gap=10**9,
+                rule="PE_PCTL",
+                pe_thr=sell_pe,
+                R=R,
+                pe_pct=pep,
+            )
             show(f"PE区买+PE>={sell_pe}卖 ({tag})", m)
 
     print("\n== 混合: 交叉区买入, 卖点=区结束 or PE滚动分位阈值 ==")
     for sell_pe in (85, 95):
         for tag, st in (("近10年", win10), ("全期", dates[0])):
-            m, _, _ = run2(dates, eq, bond, below, tranches, start=st, above_run=above_run,
-                           rule="MIX", pe_thr=sell_pe, or_exit=True, R=R, pe_pct=pep)
+            m, _, _ = run2(
+                dates,
+                eq,
+                bond,
+                below,
+                tranches,
+                start=st,
+                above_run=above_run,
+                rule="MIX",
+                pe_thr=sell_pe,
+                or_exit=True,
+                R=R,
+                pe_pct=pep,
+            )
             show(f"交叉买+PE>={sell_pe}或区结束 ({tag})", m)
 
     print("\n== 混合: 交叉区+跌5%加仓, 卖点=区结束 or PE滚动>=85 ==")
@@ -139,11 +167,24 @@ def main():
                 ents.append(k)
                 last_px = eq[k]
     for tag, st in (("近10年", win10), ("全期", dates[0])):
-        m, _, _ = run2(dates, eq, bond, below, ents, start=st, above_run=above_run,
-                       rule="MIX", pe_thr=85, or_exit=True, R=R, pe_pct=pep)
+        m, _, _ = run2(
+            dates,
+            eq,
+            bond,
+            below,
+            ents,
+            start=st,
+            above_run=above_run,
+            rule="MIX",
+            pe_thr=85,
+            or_exit=True,
+            R=R,
+            pe_pct=pep,
+        )
         show(f"跌5%加仓+PE85或区结束 ({tag})", m)
-        m, _, _ = run2(dates, eq, bond, below, ents, start=st, above_run=above_run,
-                       rule="EXIT_EPISODE", R=R, pe_pct=pep)
+        m, _, _ = run2(
+            dates, eq, bond, below, ents, start=st, above_run=above_run, rule="EXIT_EPISODE", R=R, pe_pct=pep
+        )
         show(f"跌5%加仓+v1区结束 ({tag}) 对照", m)
 
 

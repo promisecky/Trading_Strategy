@@ -6,15 +6,16 @@
   → RAW 必须等于真实价 6.92, HFQ/RAW 比值须单调不减且 >1;
 - 600519 贵州茅台: 大额分红(单笔 51.981) → 复权比增长显著, 除权日 RAW 跳降而 HFQ 平滑。
 """
+
 from __future__ import annotations
 
 import sys
 
 sys.path.insert(0, ".")
 
-from value.fetch import _fetch_dividends, _fetch_kline_pair  # noqa: E402
+from value.fetch import _fetch_dividends, _fetch_kline_pair
 
-CHECKS = {
+CHECKS: dict[str, dict] = {
     "601088": {"name": "中国神华", "min_ratio": 1.0},
     "601398": {"name": "工商银行", "min_ratio": 1.0, "spot": ("2024-12-31", 6.92)},
     "600519": {"name": "贵州茅台", "min_ratio": 1.5},
@@ -69,8 +70,10 @@ for code, meta in CHECKS.items():
         comps.append((ex, dps, theory, comp))
     in_band = sum(1 for _, _, t, c in comps if 0.35 * t - 0.004 <= c <= t + 0.30)
     for ex, dps, t, c in comps[:3]:
-        print(f"  除权日 {ex}: dps={dps:.3f} 理论={t:.2%} 实际补偿={c:+.2%} ({c/t:.0%})")
-    print(f"除权日补偿样本 {len(comps)} 个, 带内 {in_band}, 均值 {sum(c for _,_,_,c in comps)/max(len(comps),1):+.4f}")
+        print(f"  除权日 {ex}: dps={dps:.3f} 理论={t:.2%} 实际补偿={c:+.2%} ({c / t:.0%})")
+    print(
+        f"除权日补偿样本 {len(comps)} 个, 带内 {in_band}, 均值 {sum(c for _, _, _, c in comps) / max(len(comps), 1):+.4f}"
+    )
     if comps and (sum(c for _, _, _, c in comps) / len(comps) <= 0 or in_band * 2 < len(comps)):
         failures.append(f"{code}: 除权日补偿统计校验失败(带内 {in_band}/{len(comps)})")
 
@@ -80,7 +83,7 @@ for code, meta in CHECKS.items():
         if got is None:
             failures.append(f"{code}: 缺抽检日 {d0}")
         else:
-            print(f"抽检 {d0}: RAW收盘={got[2]:.3f} (真实价应为 {expect}) HFQ={got[6]:.3f} 比值={got[6]/got[2]:.4f}")
+            print(f"抽检 {d0}: RAW收盘={got[2]:.3f} (真实价应为 {expect}) HFQ={got[6]:.3f} 比值={got[6] / got[2]:.4f}")
             if abs(got[2] - expect) > 0.02:
                 failures.append(f"{code}: {d0} RAW={got[2]} ≠ 真实价 {expect}")
 

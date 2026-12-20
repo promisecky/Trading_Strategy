@@ -19,9 +19,14 @@ DATES = [(date(2023, 9, 1) + timedelta(days=i)).isoformat() for i in range(130)]
 def _kl(base: float):
     return {
         d: {
-            "open": base + i * 0.01, "close": base + i * 0.01, "high": base + i * 0.01,
-            "low": base + i * 0.01, "aopen": base + i * 0.01, "aclose": base + i * 0.01,
-            "ahigh": base + i * 0.01, "alow": base + i * 0.01,
+            "open": base + i * 0.01,
+            "close": base + i * 0.01,
+            "high": base + i * 0.01,
+            "low": base + i * 0.01,
+            "aopen": base + i * 0.01,
+            "aclose": base + i * 0.01,
+            "ahigh": base + i * 0.01,
+            "alow": base + i * 0.01,
         }
         for i, d in enumerate(DATES)
     }

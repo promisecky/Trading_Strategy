@@ -25,10 +25,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from grid import engine, sources, store  # noqa: E402
+from grid import engine, sources, store
 
-CODES = ["603009", "002415", "600519", "000001", "510300", "159915",
-         "510500", "512100", "588000", "601398"]
+CODES = ["603009", "002415", "600519", "000001", "510300", "159915", "510500", "512100", "588000", "601398"]
 MULTS = [0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 2.0]
 CAP_FRACS = [0.35, 0.5, 0.65, 0.8, 0.95]
 PRICE_WIN, REPLAY_WIN, STEP = 250, 250, 125
@@ -38,9 +37,18 @@ CAP = 100_000.0
 def load(code: str):
     meta = sources.ensure_loaded(code)
     rows = store.get_kline(code)
-    bars = [engine.Bar(date=r["date"], open=r["open"], high=r["high"], low=r["low"],
-                       close=r["close"], prev_close=r["prev_close"], adj_factor=r["adj_factor"] or 1.0)
-            for r in rows]
+    bars = [
+        engine.Bar(
+            date=r["date"],
+            open=r["open"],
+            high=r["high"],
+            low=r["low"],
+            close=r["close"],
+            prev_close=r["prev_close"],
+            adj_factor=r["adj_factor"] or 1.0,
+        )
+        for r in rows
+    ]
     return meta, bars
 
 
@@ -56,7 +64,7 @@ def atr_pct(bars: list[engine.Bar]) -> float:
 
 
 def even_n(x: float) -> int:
-    n = max(4, min(12, int(round(x))))
+    n = max(4, min(12, round(x)))
     return n if n % 2 == 0 else n - 1
 
 
@@ -73,17 +81,24 @@ def size_with_cap(grid: dict, capital: float, fees, cap_frac: float | None) -> d
     if q <= 0:
         return {"ok": False, "qty": 0}
     shares_full = q * n
-    total = engine.buy_cash(center, q * (n // 2), fees) + sum(engine.buy_cash(p, q, fees) for p in grid["lines"][: n // 2])
+    total = engine.buy_cash(center, q * (n // 2), fees) + sum(
+        engine.buy_cash(p, q, fees) for p in grid["lines"][: n // 2]
+    )
     stress_liq = engine.sell_cash(grid["lines"][0] * 0.95, shares_full, fees)
-    return {"ok": True, "qty": q, "total_cost": total, "shares_full": shares_full,
-            "stress_loss_pct": (total - stress_liq) / capital}
+    return {
+        "ok": True,
+        "qty": q,
+        "total_cost": total,
+        "shares_full": shares_full,
+        "stress_loss_pct": (total - stress_liq) / capital,
+    }
 
 
 def run(code: str, bars, starts, tick, kind) -> list[dict]:
     fees = engine.Fees.for_kind(kind)
     out = []
     for s in starts:
-        price, play = bars[s:s + PRICE_WIN], bars[s + PRICE_WIN:s + PRICE_WIN + REPLAY_WIN]
+        price, play = bars[s : s + PRICE_WIN], bars[s + PRICE_WIN : s + PRICE_WIN + REPLAY_WIN]
         if len(price) < PRICE_WIN or len(play) < 60:
             continue
         amp = engine.price_grid(price, 4, 1.0, tick)["amplitude"]
@@ -99,16 +114,25 @@ def run(code: str, bars, starts, tick, kind) -> list[dict]:
             sized = size_with_cap(grid, CAP, fees, None)
             if not sized.get("ok"):
                 continue
-            res = engine.replay(play, grid, sized["qty"], CAP, fees,
-                                stop_mode="line", stop_pct=0.05)
+            res = engine.replay(play, grid, sized["qty"], CAP, fees, stop_mode="line", stop_pct=0.05)
             if not res.get("ok"):
                 continue
             mm = res["metrics"]
-            out.append({"code": code, "start": price[0].date, "m": m, "n": grid["n_grid"],
-                        "d_pct": grid["d"] / anchor, "atr_pct": atr,
-                        "net": mm["net_pct"], "dd": mm["maxdd_pct"], "rt": mm["round_trips"],
-                        "stop": res.get("stop_triggered", False),
-                        "exposure": (sized["shares_full"] * anchor) / CAP})
+            out.append(
+                {
+                    "code": code,
+                    "start": price[0].date,
+                    "m": m,
+                    "n": grid["n_grid"],
+                    "d_pct": grid["d"] / anchor,
+                    "atr_pct": atr,
+                    "net": mm["net_pct"],
+                    "dd": mm["maxdd_pct"],
+                    "rt": mm["round_trips"],
+                    "stop": res.get("stop_triggered", False),
+                    "exposure": (sized["shares_full"] * anchor) / CAP,
+                }
+            )
         # 手数扫描: 固定 m=0.8
         grid = engine.price_grid(price, even_n(amp / (0.8 * atr * anchor)), 1.0, tick)
         if grid["d"] > 0:
@@ -116,22 +140,33 @@ def run(code: str, bars, starts, tick, kind) -> list[dict]:
                 sized = size_with_cap(grid, CAP, fees, f)
                 if not sized.get("ok"):
                     continue
-                res = engine.replay(play, grid, sized["qty"], CAP, fees,
-                                    stop_mode="line", stop_pct=0.05)
+                res = engine.replay(play, grid, sized["qty"], CAP, fees, stop_mode="line", stop_pct=0.05)
                 if not res.get("ok"):
                     continue
                 mm = res["metrics"]
-                out.append({"code": code, "start": price[0].date, "cap_frac": f, "n": grid["n_grid"],
-                            "d_pct": grid["d"] / anchor, "net": mm["net_pct"], "dd": mm["maxdd_pct"],
-                            "rt": mm["round_trips"], "stop": res.get("stop_triggered", False),
-                            "exposure": sized["total_cost"] / CAP})
+                out.append(
+                    {
+                        "code": code,
+                        "start": price[0].date,
+                        "cap_frac": f,
+                        "n": grid["n_grid"],
+                        "d_pct": grid["d"] / anchor,
+                        "net": mm["net_pct"],
+                        "dd": mm["maxdd_pct"],
+                        "rt": mm["round_trips"],
+                        "stop": res.get("stop_triggered", False),
+                        "exposure": sized["total_cost"] / CAP,
+                    }
+                )
     return out
 
 
 def show(title: str, rows: list[dict], key: str) -> None:
     print(f"\n=== {title} (样本 {len(rows)}) ===")
     keys = sorted({r[key] for r in rows}) if key != "cap_frac" else CAP_FRACS
-    print(f"{'参数':<10}{'样本':>6}{'均值':>9}{'中位':>9}{'5分位':>9}{'均回撤':>9}{'最差回撤':>10}{'净/回撤':>9}{'往返':>7}{'止损率':>8}{'均格数':>8}{'仓位占比':>9}")
+    print(
+        f"{'参数':<10}{'样本':>6}{'均值':>9}{'中位':>9}{'5分位':>9}{'均回撤':>9}{'最差回撤':>10}{'净/回撤':>9}{'往返':>7}{'止损率':>8}{'均格数':>8}{'仓位占比':>9}"
+    )
     for k in keys:
         rs = [r for r in rows if r.get(key) == k]
         if not rs:
@@ -140,12 +175,14 @@ def show(title: str, rows: list[dict], key: str) -> None:
         dds = [r["dd"] for r in rs]
         mean_dd = statistics.mean(dds)
         ratio = statistics.mean(nets) / mean_dd if mean_dd > 0 else 0
-        print(f"{k:<10}{len(rs):>6}{statistics.mean(nets) * 100:>8.2f}%{statistics.median(nets) * 100:>8.2f}%"
-              f"{nets[max(0, int(len(nets) * 0.05))] * 100:>8.2f}%{mean_dd * 100:>8.2f}%{max(dds) * 100:>9.2f}%"
-              f"{ratio:>9.2f}{statistics.mean([r['rt'] for r in rs]):>7.1f}"
-              f"{sum(1 for r in rs if r['stop']) / len(rs) * 100:>7.1f}%"
-              f"{statistics.mean([r.get('n', 0) for r in rs]):>8.1f}"
-              f"{statistics.mean([r['exposure'] for r in rs]) * 100:>8.1f}%")
+        print(
+            f"{k:<10}{len(rs):>6}{statistics.mean(nets) * 100:>8.2f}%{statistics.median(nets) * 100:>8.2f}%"
+            f"{nets[max(0, int(len(nets) * 0.05))] * 100:>8.2f}%{mean_dd * 100:>8.2f}%{max(dds) * 100:>9.2f}%"
+            f"{ratio:>9.2f}{statistics.mean([r['rt'] for r in rs]):>7.1f}"
+            f"{sum(1 for r in rs if r['stop']) / len(rs) * 100:>7.1f}%"
+            f"{statistics.mean([r.get('n', 0) for r in rs]):>8.1f}"
+            f"{statistics.mean([r['exposure'] for r in rs]) * 100:>8.1f}%"
+        )
 
 
 def main() -> None:
@@ -172,9 +209,11 @@ def main() -> None:
         rs = [r for r in spacing if r["m"] == m]
         if not rs:
             continue
-        print(f"  m={m}: 均格数 {statistics.mean([r['n'] for r in rs]):.1f}, "
-              f"实际 d/ATR% {statistics.mean([r['d_pct'] / r['atr_pct'] for r in rs]):.2f}, "
-              f"均往返 {statistics.mean([r['rt'] for r in rs]):.1f} 轮")
+        print(
+            f"  m={m}: 均格数 {statistics.mean([r['n'] for r in rs]):.1f}, "
+            f"实际 d/ATR% {statistics.mean([r['d_pct'] / r['atr_pct'] for r in rs]):.2f}, "
+            f"均往返 {statistics.mean([r['rt'] for r in rs]):.1f} 轮"
+        )
 
     print("\n=== 分标的: 最优 m(按净/回撤) vs 最差 ===")
     for code in CODES:
@@ -185,12 +224,15 @@ def main() -> None:
         for m in MULTS:
             sub = [r for r in rs if r["m"] == m]
             if sub:
-                per.append((m, statistics.mean([r["net"] for r in sub]) * 100,
-                            statistics.mean([r["dd"] for r in sub]) * 100))
+                per.append(
+                    (m, statistics.mean([r["net"] for r in sub]) * 100, statistics.mean([r["dd"] for r in sub]) * 100)
+                )
         best = max(per, key=lambda x: x[1] / x[2] if x[2] > 0 else 0)
         worst = min(per, key=lambda x: x[1] / x[2] if x[2] > 0 else 0)
-        print(f"  {code}: 最优 m={best[0]}(净{best[1]:.1f}%/回撤{best[2]:.1f}%)  "
-              f"最差 m={worst[0]}(净{worst[1]:.1f}%/回撤{worst[2]:.1f}%)")
+        print(
+            f"  {code}: 最优 m={best[0]}(净{best[1]:.1f}%/回撤{best[2]:.1f}%)  "
+            f"最差 m={worst[0]}(净{worst[1]:.1f}%/回撤{worst[2]:.1f}%)"
+        )
 
 
 if __name__ == "__main__":

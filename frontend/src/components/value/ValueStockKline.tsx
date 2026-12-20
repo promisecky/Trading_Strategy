@@ -1,3 +1,4 @@
+import type { ChartTooltip } from '../../api/types/chart'
 import { useEffect, useMemo, useRef } from 'react'
 import ReactECharts from 'echarts-for-react'
 import * as echarts from 'echarts'
@@ -14,7 +15,7 @@ export default function ValueStockKline({ data, height = 340, group, range }: {
   group?: string
   range?: { start?: string; end?: string }
 }) {
-  const chartRef = useRef<any>(null)
+  const chartRef = useRef<ReactECharts>(null)
   const hasHl = useMemo(() => data.kline.some(k => k.high != null && k.low != null), [data])
   const dates = useMemo(() => data.kline.map(k => k.date), [data])
 
@@ -40,7 +41,7 @@ export default function ValueStockKline({ data, height = 340, group, range }: {
     inst.dispatchAction({ type: 'dataZoom', start: pct(range.start), end: pct(range.end, true) }, { silent: true })
   }, [range?.start, range?.end, dates])
 
-  const onChartReady = (inst: any) => {
+  const onChartReady = (inst: echarts.EChartsType) => {
     if (group) {
       inst.group = group
       echarts.connect(group)
@@ -73,16 +74,16 @@ export default function ValueStockKline({ data, height = 340, group, range }: {
         }
       })
 
-    const tooltipFmt = (params: any) => {
+    const tooltipFmt = (params: ChartTooltip) => {
       const list = Array.isArray(params) ? params : [params]
-      const p = list.find((x: any) => x.seriesName === 'K线') ?? list[0]
+      const p = list.find((x) => x.seriesName === 'K线') ?? list[0]
       if (!p) return ''
       const d = dates[p.dataIndex]
       const k = byDate.get(d)
       if (!k) return ''
       let html = `<b>${d}</b><br/>开 ${k.open} · 收 <b>${k.close}</b>`
       if (k.high != null && k.low != null) html += `<br/>高 ${k.high} · 低 ${k.low}`
-      const ma = list.find((x: any) => x.seriesName === 'MA120')
+      const ma = list.find((x) => x.seriesName === 'MA120')
       if (ma?.value != null) html += `<br/><span style="color:#f59e0b">MA120 ${Number(ma.value).toFixed(2)}</span>`
       for (const t of data.trades.filter(t => t.exec_date === d)) {
         const color = t.action === 'BUY' ? '#22c55e' : '#ef4444'

@@ -69,7 +69,10 @@ def classify(tag: str) -> None:
         r = b[i]["close"] / b[i - 1]["close"] - 1
         if abs(r) > 0.105:
             lo = max(0, i - 2)
-            ctx = [(b[j]["date"], b[j]["open"], b[j]["close"], b[j]["high"], b[j]["low"], b[j]["volume"]) for j in range(lo, i + 2)]
+            ctx = [
+                (b[j]["date"], b[j]["open"], b[j]["close"], b[j]["high"], b[j]["low"], b[j]["volume"])
+                for j in range(lo, i + 2)
+            ]
             print(f"    {b[i]['date']} ret={r * 100:+.2f}%  上下文(date,open,close,high,low,vol):")
             for c in ctx:
                 print(f"      {c}")
@@ -92,6 +95,12 @@ for t in ["000824", "000015", "000922", "000300"]:
     b = load(t, "bfq")
     if not b:
         continue
-    big = [(b[i]["date"], round((b[i]["close"] / b[i - 1]["close"] - 1) * 100, 2)) for i in range(1, len(b)) if abs(b[i]["close"] / b[i - 1]["close"] - 1) > 0.105]
+    big = [
+        (b[i]["date"], round((b[i]["close"] / b[i - 1]["close"] - 1) * 100, 2))
+        for i in range(1, len(b))
+        if abs(b[i]["close"] / b[i - 1]["close"] - 1) > 0.105
+    ]
     zero = [r["date"] for r in b if r["volume"] <= 0]
-    print(f"  {t}: {len(b)} 根 {b[0]['date']}~{b[-1]['date']} close {b[0]['close']:.2f}->{b[-1]['close']:.2f} | 异常跳变 {len(big)} {big[:5]} | 零量日 {len(zero)}")
+    print(
+        f"  {t}: {len(b)} 根 {b[0]['date']}~{b[-1]['date']} close {b[0]['close']:.2f}->{b[-1]['close']:.2f} | 异常跳变 {len(big)} {big[:5]} | 零量日 {len(zero)}"
+    )

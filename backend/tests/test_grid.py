@@ -61,8 +61,15 @@ def test_acceptance_lines_and_lot_size():
     """验收: 五条参考线 33.03/36.82/40.61/44.40/48.19, 每格 400 股; 真实跳空不拒选区。"""
     bars = _load_bars()
     plan = build_plan(
-        bars, _days(bars), 100_000.0, Fees.for_kind("stock"), "stock", 0.01,
-        "2024-12-19", "2025-12-18", "2025-12-30",
+        bars,
+        _days(bars),
+        100_000.0,
+        Fees.for_kind("stock"),
+        "stock",
+        0.01,
+        "2024-12-19",
+        "2025-12-18",
+        "2025-12-30",
     )
     assert plan["can_price"] is True
     grid = plan["grid"]
@@ -87,11 +94,7 @@ def test_size_rejects_one_more_lot():
     assert size_position(grid, 100_000.0, fees)["qty"] == 400
     # 500 股: 底仓 1000 股 + 两个下档各 500 股; 买满后跌穿网格下沿再跌 5% 清仓超过本金 12%
     center = grid["lines"][2]
-    total = (
-        buy_cash(center, 1000, fees)
-        + buy_cash(grid["lines"][1], 500, fees)
-        + buy_cash(grid["lines"][0], 500, fees)
-    )
+    total = buy_cash(center, 1000, fees) + buy_cash(grid["lines"][1], 500, fees) + buy_cash(grid["lines"][0], 500, fees)
     liq = sell_cash(grid["lines"][0] * 0.95, 2000, fees)
     assert (total - liq) / 100_000.0 > config.SIZE_STRESS_LOSS_MAX
 
@@ -112,8 +115,16 @@ def test_unverifiable_gap_blocks_selection():
 
 
 def _manual_grid() -> dict:
-    return {"n_grid": 4, "width_coef": 1.0, "lines": [10.0, 11.0, 12.0, 13.0, 14.0], "d": 1.0,
-            "low_ref": 10.0, "high_ref": 14.0, "amplitude": 4.0, "anchor": 12.0}
+    return {
+        "n_grid": 4,
+        "width_coef": 1.0,
+        "lines": [10.0, 11.0, 12.0, 13.0, 14.0],
+        "d": 1.0,
+        "low_ref": 10.0,
+        "high_ref": 14.0,
+        "amplitude": 4.0,
+        "anchor": 12.0,
+    }
 
 
 def test_replay_strict_cross_single_fill_and_t_plus_one():
@@ -136,8 +147,10 @@ def test_replay_strict_cross_single_fill_and_t_plus_one():
 
 
 def test_replay_entry_gate_refuses_chasing():
-    bars = [Bar(date="2025-01-02", open=12.0, high=12.1, low=11.8, close=12.0, prev_close=12.0),
-            Bar(date="2025-01-03", open=15.0, high=15.2, low=14.9, close=15.0, prev_close=12.0)]
+    bars = [
+        Bar(date="2025-01-02", open=12.0, high=12.1, low=11.8, close=12.0, prev_close=12.0),
+        Bar(date="2025-01-03", open=15.0, high=15.2, low=14.9, close=15.0, prev_close=12.0),
+    ]
     res = replay(bars[1:], _manual_grid(), 100, 100_000.0, Fees.for_kind("stock"))
     assert res["ok"] is False and "不追价" in res["reason"]
 
@@ -218,12 +231,12 @@ def test_lifo_pnl_on_round_trip():
 
 SAMPLE_SUGGEST = (
     'var suggestvalue="sh000001,11,000001,sh000001,上证指数,,上证指数,99,1,,,,'
-    ';sz000001,11,000001,sz000001,平安银行,,平安银行,99,1,ESG,,,'
-    ';sh510300,203,510300,sh510300,沪深300ETF华泰柏瑞,,沪 深300ETF华泰柏瑞,99,1,,,,'
-    ';of510300,22,510300,of510300,沪深300ETF华泰柏瑞,,沪深300ETF华泰柏瑞,99,1,,,,'
-    ';sh688396,11,688396,sh688396,华润微,,华润微,99,1,,,,'
-    ';sz399998,11,399998,sz399998,中证煤炭,,中证煤炭,99,1,,,,'
-    ';bt,41,bt,bt,比特币,,比特币,99,1,,,,'
+    ";sz000001,11,000001,sz000001,平安银行,,平安银行,99,1,ESG,,,"
+    ";sh510300,203,510300,sh510300,沪深300ETF华泰柏瑞,,沪 深300ETF华泰柏瑞,99,1,,,,"
+    ";of510300,22,510300,of510300,沪深300ETF华泰柏瑞,,沪深300ETF华泰柏瑞,99,1,,,,"
+    ";sh688396,11,688396,sh688396,华润微,,华润微,99,1,,,,"
+    ";sz399998,11,399998,sz399998,中证煤炭,,中证煤炭,99,1,,,,"
+    ";bt,41,bt,bt,比特币,,比特币,99,1,,,,"
     '";'
 )
 

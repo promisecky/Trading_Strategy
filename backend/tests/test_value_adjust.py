@@ -95,7 +95,9 @@ def test_extract_implied_roundtrip():
     out, _ = adjust.rebuild_tr_rows(_rows9(ROWS), DIVS, None)
     synth = adjust.extract_implied_from_tr(out, [])
     assert [s["ex_date"] for s in synth] == ["2024-01-04"]
-    again, _ = adjust.rebuild_tr_rows([(r[0], r[1], r[2], r[3], r[4], r[1], r[2], r[3], r[4]) for r in out], synth, None)
+    again, _ = adjust.rebuild_tr_rows(
+        [(r[0], r[1], r[2], r[3], r[4], r[1], r[2], r[3], r[4]) for r in out], synth, None
+    )
     assert all(abs(a[6] - b[6]) / b[6] < 1e-6 for a, b in zip(again, out))  # 合成行 split 六位舍入带
 
 

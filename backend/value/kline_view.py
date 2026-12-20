@@ -18,6 +18,7 @@ numpy 数组[DB NULL→NaN]), 常驻降至约 90MB。经 collections.abc.Mapping
 from __future__ import annotations
 
 import bisect
+import math
 import sys
 from collections.abc import Iterator, Mapping
 
@@ -28,14 +29,14 @@ FIELDS = ("open", "close", "high", "low", "aopen", "aclose", "ahigh", "alow")
 
 
 def _f(v: float) -> float | None:
-    """numpy float64 → 原生 float; NaN(DB NULL) → None。v!=v 即 NaN 判定。"""
-    return None if v != v else float(v)
+    """numpy float64 → 原生 float; NaN(DB NULL) → None。"""
+    return None if math.isnan(v) else float(v)
 
 
 class KlineView(Mapping):
     """单只个股 K 线的紧凑只读视图, 行为等价于 {date: {字段: float | None}}。"""
 
-    __slots__ = ("_dates", "_arr")
+    __slots__ = ("_arr", "_dates")
 
     def __init__(self, dates: list[str], arr: np.ndarray) -> None:
         self._dates = dates  # 升序 date 字符串(已 intern, 跨股共享同一对象)

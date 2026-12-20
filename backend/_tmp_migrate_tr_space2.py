@@ -15,8 +15,8 @@ from datetime import datetime, timedelta
 os.environ["VALUE_NO_PREWARM"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from value import adjust, fetch, store  # noqa: E402
-from value.config import IDLE_FUND_CODE, KLINE_START_YEAR  # noqa: E402
+from value import adjust, fetch, store
+from value.config import IDLE_FUND_CODE, KLINE_START_YEAR
 
 
 def _fresh_hfq_map(code: str) -> dict[str, float]:
@@ -60,7 +60,13 @@ for i, code in enumerate(codes):
     if rep["n_implied"]:
         review.append((code, rep["k"], rep["n_implied"], rep["implied_dates"]))
     if i % 25 == 0:
-        print(f"[migrate-tr2] {i}/{len(codes)} {code} k={rep['k']} table={rep['n_table']} implied={rep['n_implied']}", flush=True)
-print(f"[migrate-tr2] done {done}/{len(codes)} no_hfq={no_hfq} implied_total={implied_total} {time.time()-t0:.0f}s", flush=True)
+        print(
+            f"[migrate-tr2] {i}/{len(codes)} {code} k={rep['k']} table={rep['n_table']} implied={rep['n_implied']}",
+            flush=True,
+        )
+print(
+    f"[migrate-tr2] done {done}/{len(codes)} no_hfq={no_hfq} implied_total={implied_total} {time.time() - t0:.0f}s",
+    flush=True,
+)
 for r in review:
     print("   review(表外事件反推, 人工抽检):", r, flush=True)
