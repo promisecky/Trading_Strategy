@@ -8,6 +8,15 @@
 from __future__ import annotations
 
 SCHEDULED_DEFS: dict[str, dict] = {
+    "portfolio_update": {
+        "label": "组合策略 · 行情巡检",
+        "schedule": "交易日 08:50、16:50、19:50、21:50、23:50（北京）及启动补跑",
+        "purpose": "检查 R22 与 V10 最近收盘，缺口按批补齐，已覆盖不请求行情",
+        "data_flow": [
+            {"step": "fetch", "text": "双源行情、份额、融资、成交额与分红"},
+            {"step": "write", "text": "回放两版历史后原子写入增量"},
+        ],
+    },
     "realtime_poll": {
         "label": "盘中实时轮询",
         "schedule": "每 30 秒 · 仅交易时段",

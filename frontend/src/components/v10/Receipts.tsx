@@ -45,7 +45,7 @@ export default function Receipts({ data, profile, save, busy }: {
         const edit = (fields: Partial<V10Draft>) => set({ ...values, [t.code]: { ...x, ...fields } })
         return <fieldset disabled={busy} key={t.code}>
           <div className="v-row">
-            <strong>{data.names[t.code]} · {t.code}</strong>
+            <strong>{data.names[t.code]} · {t.code.slice(0, 6)}</strong>
             <b className={t.side === 'BUY' ? 'gain' : 'loss'}>{side[t.side]} {num(t.ordered, 0)} 份</b>
             {t.limit > 0 && <span>上限 {num(t.limit, 3)} 元</span>}
             <span>开盘 {num(t.open, 3)} · 日内 {num(t.low, 3)} 至 {num(t.high, 3)}</span>

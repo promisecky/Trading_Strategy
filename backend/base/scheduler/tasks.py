@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -28,6 +27,8 @@ from base.config import (
     SENTIMENT_FETCH_NIGHT_MIN,
     TURNOVER_POLL_INTERVAL_SEC,
 )
+from base.scheduler import portfolio_update as portfolio
+from base.scheduler.catchup import _bottom_startup_catchup, _quad_startup_catchup, _value_startup_catchup
 from base.scheduler.daily_tasks import (
     task_cleanup,
     task_daily_analysis,
@@ -88,6 +89,28 @@ def start_scheduler() -> None:
     if get_turnover_count() == 0 or get_margin_count() == 0:
         task_fetch_sentiment(backfill=True)
 
+    _register_jobs()
+    scheduler.add_job(
+        _to_thread(portfolio.scheduled),
+        CronTrigger(day_of_week="mon-fri", hour=portfolio.HOURS, minute=portfolio.MINUTE, timezone="Asia/Shanghai"),
+        id="portfolio_update",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=900,
+    )
+    scheduler.add_job(
+        _to_thread(portfolio.scheduled),
+        "date",
+        run_date=datetime.now() + timedelta(seconds=35),
+        id="portfolio_catchup",
+        replace_existing=True,
+        misfire_grace_time=900,
+    )
+    _launch()
+
+
+def _register_jobs() -> None:
     scheduler.add_job(
         _to_thread(task_realtime_poll),
         IntervalTrigger(seconds=REALTIME_INTERVAL_SEC),
@@ -124,6 +147,10 @@ def start_scheduler() -> None:
         id="turnover_poll",
         replace_existing=True,
     )
+    _register_close()
+
+
+def _register_close() -> None:
     scheduler.add_job(
         _to_thread(task_cleanup),
         CronTrigger(hour=2, minute=0),
@@ -148,6 +175,10 @@ def start_scheduler() -> None:
         id="sync_calendar",
         replace_existing=True,
     )
+    _strategy_jobs()
+
+
+def _strategy_jobs() -> None:
     # ---- 价值回归(个股策略)定时任务: 与 ETF 链独立, 仅写入 value_* 表 ----
     from value.fetch import (
         task_value_daily_update,
@@ -179,6 +210,10 @@ def start_scheduler() -> None:
         id="refresh_supply",
         replace_existing=True,
     )
+    _legacy_jobs()
+
+
+def _legacy_jobs() -> None:
     # ---- 寻底策略(300全收益 vs 二级债基)定时任务: 独立链, 仅写 bottom_* 表 ----
     from bottom.fetch import task_bottom_daily_update, task_bottom_freshness_guard
 
@@ -209,58 +244,14 @@ def start_scheduler() -> None:
         id="quad_freshness_guard",
         replace_existing=True,
     )
+
+
+def _launch() -> None:
     scheduler.start()
     print("[SCHEDULER] started")
     threading.Thread(target=_value_startup_catchup, daemon=True).start()
     threading.Thread(target=_bottom_startup_catchup, daemon=True).start()
     threading.Thread(target=_quad_startup_catchup, daemon=True).start()
-
-
-def _quad_startup_catchup() -> None:
-    """启动补跑: 四标的任一落后于最近交易日即追更(增量秒级, 未种子时暂不自动拉全量)。"""
-    time.sleep(25)
-    try:
-        from quad import store
-        from quad.fetch import task_quad_freshness_guard
-
-        if not store.codes_with_rows():
-            print("[SCHEDULER] quad 未种子, 跳过启动补跑(页面点拉取数据首次建库)")
-            return
-        res = task_quad_freshness_guard()
-        if not res.get("fresh"):
-            print("[SCHEDULER] quad catch-up done")
-    except Exception as e:
-        print(f"[SCHEDULER] quad catch-up failed: {type(e).__name__} {e}")
-
-
-def _bottom_startup_catchup() -> None:
-    """启动补跑: 双指数落后于最近交易日即追更(增量秒级, 种子缺失时跳过)。"""
-    time.sleep(20)
-    try:
-        from bottom import store
-        from bottom.fetch import task_bottom_freshness_guard
-
-        if store.row_count() == 0:
-            print("[SCHEDULER] bottom 未种子, 跳过启动补跑(数据管理页手动触发 bottom_update)")
-            return
-        res = task_bottom_freshness_guard()
-        if not res.get("fresh"):
-            print("[SCHEDULER] bottom catch-up done")
-    except Exception as e:
-        print(f"[SCHEDULER] bottom catch-up failed: {type(e).__name__} {e}")
-
-
-def _value_startup_catchup() -> None:
-    """启动补跑: 任一个股落后于最近交易日(含部分落后)即追更, 保证重启后页面数据最新。"""
-    time.sleep(15)
-    try:
-        from value.fetch import task_value_freshness_guard
-
-        res = task_value_freshness_guard()
-        if not res.get("fresh"):
-            print("[SCHEDULER] value catch-up done")
-    except Exception as e:
-        print(f"[SCHEDULER] value catch-up failed: {type(e).__name__} {e}")
 
 
 def stop_scheduler() -> None:

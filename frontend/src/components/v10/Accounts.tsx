@@ -31,11 +31,11 @@ function Setup({ market, save, busy, close }: V10Controls & { close: () => void 
     show('')
     try {
       const a: V10Profile = JSON.parse(await file.text())
-      if (typeof a.name !== 'string' || !Array.isArray(a.receipts) || !a.start_date) throw new Error()
+      if (!!a.leader !== (market.version === 'R22') || typeof a.name !== 'string' || !Array.isArray(a.receipts) || !a.start_date) throw new Error()
       await save({ id: id(), revision: 0, mode: 'confirmed', budget: a.budget, start_date: a.start_date,
         name: a.name.slice(0, 18) + ' · 恢复', receipts: a.receipts })
       close()
-    } catch { show('备份未导入，请检查文件和行情覆盖范围。原账户已保留。') }
+    } catch { show('备份未导入，请检查策略版本、文件和行情覆盖范围。原账户已保留。') }
   }
   return <form className="setup" onSubmit={e => { e.preventDefault(); void create() }}>
     <div className="v-row">
@@ -59,7 +59,7 @@ function Setup({ market, save, busy, close }: V10Controls & { close: () => void 
 function backup(a: V10Profile) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([JSON.stringify(a)], { type: 'application/json' }))
-  link.download = 'V10-跟投备份-' + a.start_date + '-' + a.revision + '.json'
+  link.download = (a.leader ? 'R22' : 'V10') + '-跟投备份-' + a.start_date + '-' + a.revision + '.json'
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }

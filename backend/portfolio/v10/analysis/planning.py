@@ -69,7 +69,7 @@ def _row(r: Replay, c: str, account: dict, order: dict | None, personal: bool) -
         "price": float(limit) if limit else None,
         "origin": order["origin"] if order else None,
         "reserve": float(cost),
-        "budget": PERCENT * f.weight / TERMS.slots,
+        "budget": PERCENT * f.weight / TERMS.slots if not c.endswith("+") or order else 0.0,
         "capacity": f.capacity,
         "current": PERCENT * n * px / account["value"],
         "target": PERCENT * target * px / account["value"],
@@ -104,7 +104,11 @@ def plan(r: Replay, clock: dict, cash: Decimal | None = None, units: dict[str, i
         "personal": cash is not None,
         "rows": [],
         "review_in": (-r.calendar.index(d) - 1) % MONTH,
-        "events": [{"code": c, "date": ex, "dps": v, "pay": pay} for c, (ex, v, pay) in ANNOUNCED.items() if ex > d],
+        "events": [
+            {"code": c, "date": ex, "dps": v, "pay": pay}
+            for c, (ex, v, pay) in ANNOUNCED.items()
+            if ex > d and c in r.pool
+        ],
     }
     if blocked:
         return base
@@ -113,7 +117,7 @@ def plan(r: Replay, clock: dict, cash: Decimal | None = None, units: dict[str, i
     else:
         account, orders = r.book["ledger"][-1], r.book["pending"]
     by_code = {x["code"]: x for x in orders}
-    rows = [_row(r, c, account, by_code.get(c), cash is not None) for c in dict.fromkeys([*by_code, *NAMES])]
+    rows = [_row(r, c, account, by_code.get(c), cash is not None) for c in dict.fromkeys([*by_code, *r.pool])]
     for x in rows:
         if x["origin"] and cash is None:
             x["details"].append(sizing(r, x["code"], x["origin"], d, x["side"] == BUY))

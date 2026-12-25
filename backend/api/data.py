@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
+from api.portfolio_schedule import _prev_fire_time
+from api.portfolio_schedule import router as schedule_router
 from base.config import (
     DEFAULT_ETF_SEED_DAYS,
     DEFAULT_SHARES_BACKFILL_DAYS,
@@ -20,7 +22,6 @@ from base.config import (
 )
 from base.scheduler.job_manager import job_manager, run_job
 from base.scheduler.job_registry import JOB_DEFS, JOB_FNS
-from base.scheduler.scheduled_defs import SCHEDULED_DEFS
 from base.scheduler.shares_jobs import job_import_shares
 from base.scheduler.tasks import scheduler
 from base.store.calendar_repo import get_calendar_count, get_last_sync, get_range, get_trade_days
@@ -32,6 +33,8 @@ from base.store.sentiment_repo import (
     get_turnover_series,
 )
 from base.store.settings_repo import get_setting, set_setting
+
+__all__ = ["_prev_fire_time", "router"]
 
 router = APIRouter(prefix="/api/data", tags=["data"])
 
@@ -186,6 +189,8 @@ def _validate_params(params: dict) -> str | None:
 async def start_job(req: StartJobRequest):
     if req.task not in JOB_DEFS:
         raise HTTPException(status_code=404, detail=f"unknown task: {req.task}")
+    if req.task == "portfolio_update" and req.params:
+        raise HTTPException(status_code=400, detail="组合更新自动确定缺口，不接受额外参数")
     defn = JOB_DEFS[req.task]
     params = _merge_params(defn["defaults"], req.params)
     err = _validate_params(params)
@@ -247,62 +252,4 @@ def get_job(job_id: str):
     return job.to_dict()
 
 
-def _prev_fire_time(trigger: object, now: datetime) -> datetime | None:
-    """反推上次计划触发时间(本版本 APScheduler trigger 无 get_previous_fire_time)。
-
-    谓词 P(x) = "(x, now) 内存在触发":P(now) 恒假,往前指数扩窗直到 P(lo) 为真,
-    再在 [lo, hi] 分钟级二分找最晚触发点。
-    """
-    get_next = getattr(trigger, "get_next_fire_time", None)
-    if get_next is None:
-        return None
-    best: datetime | None = None
-    hi = now
-    step = timedelta(hours=1)
-    lo = now - step
-    for _ in range(40):
-        cand = get_next(lo, now)
-        if cand is not None and cand < now:
-            best = cand
-            break
-        hi = lo
-        step *= 2
-        lo = now - step
-    else:
-        return None
-    grain = timedelta(minutes=1)
-    while hi - lo > grain:
-        mid = lo + (hi - lo) / 2
-        cand = get_next(mid, now)
-        if cand is not None and cand < now:
-            lo = mid
-            best = cand
-        else:
-            hi = mid
-    cand = get_next(lo, now)
-    if cand is not None and cand < now:
-        return cand
-    return best
-
-
-@router.get("/scheduled")
-def list_scheduled_tasks() -> list[dict]:
-    """定时任务全景:注册表元信息 + 运行中的上次/下次运行时间(供前端倒计时与进度条)。"""
-    now = datetime.now().astimezone()
-    next_runs: dict[str, str | None] = {}
-    prev_runs: dict[str, str | None] = {}
-    for j in scheduler.get_jobs():
-        nr = j.next_run_time
-        next_runs[j.id] = nr.isoformat() if nr else None
-        pr: datetime | None = None
-        if nr:
-            interval = getattr(j.trigger, "interval", None)
-            if interval is not None:
-                pr = nr - interval  # IntervalTrigger 直接反推一个周期
-            else:
-                pr = _prev_fire_time(j.trigger, now)
-        prev_runs[j.id] = pr.isoformat() if pr else None
-    return [
-        {"id": tid, **defn, "next_run": next_runs.get(tid), "prev_run": prev_runs.get(tid)}
-        for tid, defn in SCHEDULED_DEFS.items()
-    ]
+router.include_router(schedule_router)

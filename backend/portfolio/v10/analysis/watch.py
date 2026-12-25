@@ -11,6 +11,7 @@ from portfolio.analysis.focus.domestic.policy import TREND
 from portfolio.analysis.focus.profiles import HALF_MONTH, MONTH, QUARTER, RECOVERY
 from portfolio.analysis.focus.refine import BUY, SMALL, TECH, WEEK
 from portfolio.analysis.research.prices import continuous
+from portfolio.v10.analysis.leader import Leader
 from portfolio.v10.analysis.model import Replay
 
 
@@ -18,15 +19,19 @@ def observation(r: Replay, code: str, day: str | None = None) -> str:
     d = day or r.book["dates"][-1]
     days = r.calendar[: r.calendar.index(d) + 1]
     a = r.assets[code]
+    if code.endswith("+"):
+        return "仅主仓已成交且浮盈时可追加，每轮一次，与主仓共享成交容量"
     if code == BOND:
         return "首次建仓上限 30%，持有中不补仓"
     if code == SMALL:
         if d < r.tech_start:
-            return "科创尚未完成预热，独立入场上限 20%"
+            return (
+                "科创尚未完成预热，独立入场上限 50%" if isinstance(r, Leader) else "科创尚未完成预热，独立入场上限 20%"
+            )
         paired = any(r.raw_tech.get(t) == BUY for t in days[-WEEK:])
         return "近 5 日科创原始买点" + ("已出现" if paired else "未出现")
     if code == TECH:
-        small = r.assets[SMALL].events[r.pool[SMALL]]
+        small = (r.raw_small or {}) if isinstance(r, Leader) else r.assets[SMALL].events[r.pool[SMALL]]
         paired = any(small.get(t) == BUY for t in days[-HALF_MONTH:])
         prior, latest = (a.bars[t].get("shares") for t in days[-3:-1])
         flow = "缺失" if prior is None or latest is None else f"{latest - prior:+.4f} 亿份"

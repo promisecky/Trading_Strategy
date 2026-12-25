@@ -3,12 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchV10Follow } from '../api/client'
 import type { V10Overview, V10Profile, V10Shelf } from '../api/types'
 
-const KEY = 'portfolio.v10.accounts.1'
+const accountKey = (leader: boolean) => leader ? 'portfolio.r22.accounts.1' : 'portfolio.v10.accounts.1'
 const empty: V10Shelf = { active: '', accounts: [] }
 
-function read() {
+function read(storage: string) {
   try {
-    const raw = localStorage.getItem(KEY)
+    const raw = localStorage.getItem(storage)
     if (!raw) return { shelf: empty, error: '' }
     const shelf: V10Shelf = JSON.parse(raw)
     if (!Array.isArray(shelf.accounts) || !shelf.accounts.every(a => a?.id && typeof a.name === 'string'
@@ -21,42 +21,43 @@ function read() {
 }
 
 function body(p: V10Profile, market: V10Overview) {
-  return { budget: p.budget, start_date: p.start_date, mode: p.mode, asof: market.plan.asof,
+  return { leader: market.version === 'R22', budget: p.budget, start_date: p.start_date, mode: p.mode, asof: market.plan.asof,
     receipts: p.mode === 'confirmed' ? p.receipts : [] }
 }
 
 function key(p?: V10Profile, m?: V10Overview) {
-  return ['v10', 'follow', p?.id, p?.revision, p?.mode, m?.plan.asof, m?.plan.blocked, m?.plan.next]
+  return ['v10', 'follow', m?.version, p?.id, p?.revision, p?.mode, m?.plan.asof, m?.plan.blocked, m?.plan.next]
 }
 
-export function useV10Follow(market?: V10Overview) {
-  const [stored, set] = useState(read)
+export function useV10Follow(leader: boolean, market?: V10Overview) {
+  const storage = accountKey(leader)
+  const [stored, set] = useState(() => read(storage))
   const [failure, fail] = useState('')
   const { shelf } = stored
   const selected = shelf.accounts.find(a => a.id === shelf.active)
   const client = useQueryClient()
   useEffect(() => {
     function changed(e: StorageEvent) {
-      if (!e.key || e.key === KEY) {
-        set(read())
+      if (!e.key || e.key === storage) {
+        set(read(storage))
         fail('其他页面修改了跟投记录，已重新读取。请重新核对当前账户。')
       }
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
-  }, [])
+  }, [storage])
   const query = useQuery({
     queryKey: key(selected, market),
     queryFn: () => fetchV10Follow(body(selected!, market!)),
     enabled: !!selected && !!market, gcTime: 0, retry: 1, refetchOnWindowFocus: 'always',
   })
   function commit(next: V10Shelf) {
-    const disk = read()
+    const disk = read(storage)
     if (stored.error || disk.error || JSON.stringify(disk.shelf) !== JSON.stringify(shelf)) {
       throw new Error('跟投记录已变化或不可读取，请刷新后再操作。')
     }
     try {
-      localStorage.setItem(KEY, JSON.stringify(next))
+      localStorage.setItem(storage, JSON.stringify(next))
     } catch {
       throw new Error('本机存储失败，本次更改未保存。请检查浏览器存储权限和空间。')
     }
@@ -80,7 +81,7 @@ export function useV10Follow(market?: V10Overview) {
     } catch (e) { fail((e as Error).message) }
   }
   async function save(profile: V10Profile) {
-    await update.mutateAsync({ ...profile, revision: profile.revision + 1 })
+    await update.mutateAsync({ ...profile, leader, revision: profile.revision + 1 })
   }
   return { shelf, selected, choose, save, busy: update.isPending, query,
     error: stored.error || failure || update.error?.message || query.error?.message }

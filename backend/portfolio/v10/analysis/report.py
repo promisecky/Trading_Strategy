@@ -14,6 +14,7 @@ from portfolio.analysis.focus.profiles import MONTH, YEAR
 from portfolio.analysis.focus.refine import BUY, INCOME, SMALL, TECH, WEEK, recent_buys
 from portfolio.analysis.research.prices import continuous
 from portfolio.v10.analysis.explain import explain_order
+from portfolio.v10.analysis.leader import LABELS, VERSION, Leader
 from portfolio.v10.analysis.model import NAMES, PLAN, Replay
 
 DAYS_PER_YEAR = 365.25
@@ -21,6 +22,8 @@ PCT = 100
 
 
 def reason(r: Replay, c: str, d: str, side: str) -> str:
+    if isinstance(r, Leader) and (c, d) in r.reasons and (c.endswith("+") or c == GOLD):
+        return r.reasons[c, d]
     if c == INCOME:
         return "深跌后突破前三日收盘，尚在60日线下" if side == BUY else "回到60日线或跌破前十日低点"
     if c == BOND:
@@ -85,7 +88,7 @@ def _series(r: Replay, attribution: list[dict]) -> tuple[list[dict], dict]:
         y = d[:4]
         if y not in annual:
             anchor = high = b["nav"][i - 1] if i else 1.0
-            annual[y] = {"dd": 0.0, "profit": 0.0, "funds": dict.fromkeys(NAMES, 0.0)}
+            annual[y] = {"dd": 0.0, "profit": 0.0, "funds": dict.fromkeys(r.pool, 0.0)}
         peak, high = max(v, peak), max(v, high)
         dd = PCT * (v / peak - 1)
         part = annual[y]
@@ -133,9 +136,9 @@ def report(r: Replay) -> dict:
     dates, years = _series(r, pnl)
     orders = sorted([*b["trades"], *b["missed"]], key=lambda t: (t["date"], t["sequence"]))
     return {
-        "version": PLAN.name,
+        "version": VERSION if isinstance(r, Leader) else PLAN.name,
         "initial": r.initial,
-        "names": NAMES,
+        "names": LABELS if isinstance(r, Leader) else NAMES,
         "summary": _summary(r, held),
         "daily": dates,
         "years": years,

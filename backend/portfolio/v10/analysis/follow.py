@@ -8,11 +8,12 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from portfolio.analysis.focus.book import ZERO, Book
-from portfolio.analysis.focus.continuous.execution import State, Ticket, _queue, _update, simulate
+from portfolio.analysis.focus.continuous.execution import State, Ticket, _fill, _queue, _update
 from portfolio.analysis.focus.continuous.verify import verify
 from portfolio.analysis.focus.engine import _mark
 from portfolio.analysis.focus.profiles import LOT
 from portfolio.analysis.focus.refine import BUY
+from portfolio.v10.analysis.leader import independent, prepare
 from portfolio.v10.analysis.model import SESSIONS, TERMS, Replay
 from portfolio.v10.analysis.report import reason
 
@@ -88,29 +89,40 @@ def _apply(state: State, t: Ticket, x: Receipt, meta: dict, free: Decimal) -> De
     return free
 
 
-def _recorded(r: Replay, days: list[str], receipts: list[Receipt]) -> tuple[dict, list[dict]]:
+def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tuple[dict, list[dict]]:
     state = State(Book(Decimal(r.initial)), replace(TERMS, initial=r.initial), SESSIONS, economical=True)
     book = state.book
     pending: list[Ticket] = []
     awaiting: list[dict] = []
     ledger = []
     cursor = 0
+    released: set[str] = set()
     for i, day in enumerate(days):
-        orders = [_expected(r, t, day) for t in pending]
-        if orders and cursor == len(receipts):
+        orders = [_expected(r, t, day) for t in pending] if receipts is not None else []
+        if orders and receipts is not None and cursor == len(receipts):
             awaiting = orders
             break
         free = book.cash
         book.settle(r.assets, day)
         for j, t in enumerate(pending):
+            if receipts is None:
+                _fill(state, t, r.assets[t.code], day, r.pool[t.code], j)
+                continue
             if cursor >= len(receipts):
                 raise ValueError("请完整核对当天全部委托")
             meta = {**orders[j], "signal": t.origin, "action": t.side, "rule": r.pool[t.code], "sequence": j}
             free = _apply(state, t, receipts[cursor], meta, free)
             cursor += 1
         ledger.append(_mark(book, r.assets, day))
+        prepare(r, state, day, released)
         pending = _queue(state, r.assets, r.pool, day, i)
-    if cursor != len(receipts):
+        for t in pending:
+            if t.code.endswith("+"):
+                c = t.code[:-1]
+                total = sum(o.units for o in pending if o.code.rstrip("+") == c)
+                if total > r.assets[c].features[day].capacity or any(o.side != t.side for o in pending if o.code == c):
+                    raise ArithmeticError("同一标的委托冲突或超出容量")
+    if receipts is not None and cursor != len(receipts):
         raise ValueError("存在重复、未到期或无对应委托的回单")
     return {
         "dates": days[: len(ledger)],
@@ -128,13 +140,12 @@ def follow(r: Replay, start_date: str, budget: int, receipts: list[Receipt] | No
     if type(budget) is not int or budget <= 0 or start_date not in r.book["dates"]:
         raise ValueError("请选择已覆盖的收盘交易日和正整数预算")
     days = r.book["dates"][r.book["dates"].index(start_date) :]
-    r = replace(r, initial=budget)
+    r = independent(replace(r, initial=budget))
+    b, awaiting = _recorded(r, days, receipts)
     setup = replace(TERMS, initial=budget)
     if receipts is None:
-        b = simulate(r.assets, days, r.pool, setup, SESSIONS, economical=True)
         verify(b, r.assets, r.pool, setup, SESSIONS, economical=True)
         return replace(r, book=b), []
-    b, awaiting = _recorded(r, days, receipts)
     # 暂停时只分析已确认区间，避免将后续波段、十日回撤算到更早的账户中。
     end = b["dates"][-1]
     assets = {c: replace(a, bars={d: bar for d, bar in a.bars.items() if d <= end}) for c, a in r.assets.items()}

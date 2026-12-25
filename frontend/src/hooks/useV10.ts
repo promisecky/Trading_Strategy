@@ -4,10 +4,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { estimateV10, fetchV10, fetchV10Bars, refreshV10 } from '../api/client'
 
 const key = ['v10']
-export function useV10() {
+export function useV10(leader: boolean) {
   const client = useQueryClient()
   const query = useQuery({
-    queryKey: [...key, 'overview'], queryFn: ({ signal }) => fetchV10(signal),
+    queryKey: [...key, 'overview', leader], queryFn: async ({ signal }) => {
+      const data = await fetchV10(signal, leader)
+      if ((data.version === 'R22') !== leader) throw new Error('策略版本不一致，请确认后端已更新')
+      return data
+    },
     refetchInterval: 60_000, retry: 1, refetchOnWindowFocus: 'always',
   })
   const refresh = useMutation({
@@ -23,12 +27,12 @@ export function useV10Estimate() {
 export function useV10Bars(code: string, date: string) {
   return useQuery({
     queryKey: [...key, 'bars', code, date],
-    queryFn: ({ signal }) => fetchV10Bars(code, signal),
+    queryFn: ({ signal }) => fetchV10Bars(code.replace(/\+$/, ''), signal),
   })
 }
 const AUTO_PAUSE = 10 * 60_000
 
-// 只在当前页已选择跟投账户且收盘日落后时补缺。无常驻任务，后台标签不发起。
+// 只在当前页已选择跟投账户且收盘日落后时补缺。后台有定时巡检，隐藏的标签页不发请求。
 export function useFollowRefresh(plan: V10Plan | undefined, enabled: boolean, refresh: () => void) {
   const last = useRef(0)
   const expected = plan?.expected

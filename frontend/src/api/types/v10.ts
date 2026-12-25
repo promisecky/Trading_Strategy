@@ -31,10 +31,11 @@ export type V10Receipt = Pick<V10Ticket, 'code' | 'date' | 'side' | 'origin' | '
   quantity: number; price: number; fee: number
 }
 export type V10Setup = { budget: number; start_date: string; receipts: V10Receipt[] }
-export type V10Profile = V10Setup & { id: string; revision: number; name: string; mode: V10Mode }
-export type V10Request = V10Setup & { asof: string; mode: V10Mode }
+export type V10Profile = V10Setup & { leader?: boolean; id: string; revision: number; name: string; mode: V10Mode }
+export type V10Request = V10Setup & { leader: boolean; asof: string; mode: V10Mode }
 export type V10Shelf = { active: string; accounts: V10Profile[] }
 export type V10Overview = {
+  update?: { at?: string; failed?: boolean; message?: string }
   mode?: V10Mode; awaiting?: V10Ticket[]; market_date?: string; today?: string
   version: string; initial: number; names: V10Names; observed: string; plan: V10Plan
   summary: {

@@ -1,4 +1,4 @@
-"""读取经过实测对账的 V10 基线与独立增量日志。页面加载只读，显式更新才联网。
+"""读取经过实测对账的 V10 基线与独立增量日志。页面读取只读，后台巡检与手动触发共用增量路径。
 完整性失败时不覆盖最后成功的输入，后台重启后按原始日记录继续回放。
 """
 
@@ -18,7 +18,10 @@ from base.fetch import v10
 from base.store.v10_sources import local_inputs
 from portfolio.analysis.focus.domestic.observations import endpoint
 from portfolio.analysis.research.ranks import audit_ranks
+from portfolio.v10 import peers
+from portfolio.v10.analysis.follow import follow
 from portfolio.v10.analysis.inputs import CHINA, INDEX, extend, window
+from portfolio.v10.analysis.leader import build
 from portfolio.v10.analysis.model import CORE, FROZEN, NAMES, Replay, replay
 from portfolio.v10.analysis.report import report
 
@@ -26,6 +29,7 @@ BASE = Path(__file__).parent / "data" / "v10.json.gz"
 DIGEST = "3f3fcecb2015a759a24d680413de612445c67f4c02443241a54224ae1a34fc24"
 ROOT = WORKSPACE / "v10"
 LOCK = threading.RLock()
+WRITER = threading.Lock()
 BATCH = 10
 _last_fetch = float("-inf")
 
@@ -66,11 +70,23 @@ def _load(end_date: str, calendar: tuple[str, ...]) -> tuple[Replay, dict]:
     return history, {**report(history), "observed": rows[-1]["seen"]}
 
 
-def current() -> tuple[Replay, dict, dict]:
+def _leader(r: Replay, extra: list[dict] | None = None) -> Replay:
+    template = build(r, peers.history(ROOT, r.calendar, extra))
+    return follow(template, r.calendar[0], r.initial)[0]
+
+
+@lru_cache(maxsize=1)
+def _new(end: str, days: tuple[str, ...]) -> tuple[Replay, dict]:
+    base, summary = _load(end, days)
+    r = _leader(base)
+    return r, {**report(r), "observed": summary["observed"]}
+
+
+def current(leader: bool = False) -> tuple[Replay, dict, dict]:
     with LOCK:
         days, clock, _ = _context()
         end = _rows()[-1]["date"]
-        r, report_data = _load(end, tuple(days))
+        r, report_data = (_new if leader else _load)(end, tuple(days))
         return r, report_data, clock
 
 
@@ -135,29 +151,47 @@ def _collect(missing: list[str], anchor: dict, db: dict) -> list[dict]:
     return rows
 
 
-def refresh() -> dict:
-    global _last_fetch
-    with LOCK:
-        days, clock, db = _context()
-        rows = _rows()
-        last = rows[-1]["date"]
-        target = clock["expected"]
-        missing = [d for d in days if last < d <= target][:BATCH] if target else []
-        if not missing:
-            return {"message": clock["blocked"] or "已覆盖最近收盘日，无需更新"}
-        if time.monotonic() - _last_fetch < REFRESH_MIN_INTERVAL_SEC:
-            raise ValueError("正在冷却，请两分钟后再试")
-        _last_fetch = time.monotonic()
-        incoming = _collect(missing, rows[-1], db)
-        candidate = replay(extend(_seed(), rows + incoming, days))
-        old = _load(last, tuple(days))[0].book
-        if any(candidate.book[key][: len(old[key])] != old[key] for key in ("ledger", "trades", "missed", "attempts")):
+def _unchanged(old: dict, new: dict) -> None:
+    for key in ("ledger", "trades", "missed", "attempts", "nav"):
+        if new[key][: len(old[key])] != old[key]:
             raise ValueError("历史账本发生变化，拒绝覆盖")
-        ROOT.mkdir(parents=True, exist_ok=True)
-        for row in incoming:
-            data = json.dumps(row, sort_keys=True, allow_nan=False).encode()
-            name = f"{row['date']}_{hashlib.sha256(data).hexdigest()}.json"
-            tmp = ROOT / (name + ".part")
-            tmp.write_bytes(data)
-            tmp.replace(ROOT / name)
-        return {"message": f"已补齐 {len(incoming)} 日，最新 {incoming[-1]['date']}"}
+
+
+def _update() -> dict:
+    global _last_fetch
+    days, clock, db = _context()
+    rows = _rows()
+    last = rows[-1]["date"]
+    target = clock["expected"]
+    missing = [d for d in days if last < d <= target][:BATCH] if target else []
+    known = {p.name[:10] for p in (ROOT / "peers").glob("*.json")}
+    gaps = [d for d in days if peers.LAST < d <= last and d not in known]
+    if not missing and not gaps:
+        return {"message": clock["blocked"] or "已覆盖最近收盘日，无需更新", "asof": last}
+    if time.monotonic() - _last_fetch < REFRESH_MIN_INTERVAL_SEC:
+        raise ValueError("正在冷却，请两分钟后再试")
+    _last_fetch = time.monotonic()
+    old = _load(last, tuple(days))[0]
+    if gaps:
+        extra = peers.collect(ROOT, old.calendar, BATCH)
+        peers.publish(ROOT / "peers", extra)
+        return {"message": f"补齐 {len(extra)} 日宽基观察行情", "asof": last, "partial": True}
+    incoming = _collect(missing, rows[-1], db)
+    candidate = replay(extend(_seed(), rows + incoming, days))
+    _unchanged(old.book, candidate.book)
+    extra = peers.collect(ROOT, candidate.calendar, BATCH)
+    _unchanged(_new(last, tuple(days))[0].book, _leader(candidate, extra).book)
+    with LOCK:
+        peers.publish(ROOT / "peers", extra)
+        peers.publish(ROOT, incoming)
+    end = incoming[-1]["date"]
+    return {"message": f"已补齐 {len(incoming)} 日，最新 {end}", "asof": end, "partial": end != target}
+
+
+def refresh() -> dict:
+    if not WRITER.acquire(blocking=False):
+        raise ValueError("组合行情更新中，请稍后再试")
+    try:
+        return _update()
+    finally:
+        WRITER.release()

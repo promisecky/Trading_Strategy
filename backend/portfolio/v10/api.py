@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, StrictInt
 
+from base.scheduler import portfolio_update
 from portfolio.v10 import service
 from portfolio.v10.analysis.follow import Receipt, follow
 from portfolio.v10.analysis.inputs import CHINA
@@ -27,18 +28,23 @@ class Account(BaseModel):
     units: dict[str, StrictInt]
 
 
-def _current() -> tuple:
+def _current(leader: bool = False) -> tuple:
     try:
-        return service.current()
+        return service.current(leader)
     except (ValueError, ArithmeticError, KeyError, OSError, TypeError, IndexError) as e:
         raise HTTPException(503, "行情或回放校验失败，次日计划已停用") from e
 
 
 @router.get("/overview")
-def overview(response: Response) -> dict:
+def overview(response: Response, leader: bool = False) -> dict:
     response.headers["Cache-Control"] = "no-store"
-    r, summary, clock = _current()
-    return {**summary, "today": datetime.now(CHINA).date().isoformat(), "plan": plan(r, clock)}
+    r, summary, clock = _current(True) if leader else _current()
+    return {
+        **summary,
+        "update": portfolio_update.STATUS.copy(),
+        "today": datetime.now(CHINA).date().isoformat(),
+        "plan": plan(r, clock),
+    }
 
 
 @router.get("/bars/{code}")
@@ -67,7 +73,7 @@ def estimate(account: Account, response: Response) -> dict:
 @router.post("/refresh")
 def refresh() -> dict:
     try:
-        return service.refresh()
+        return portfolio_update.update()
     except (ValueError, ArithmeticError, KeyError, OSError, TypeError, IndexError) as e:
         msg = str(e) if isinstance(e, ValueError) and len(str(e)) < 90 else "增量校验未通过，原数据已保留"
         raise HTTPException(503, msg) from e
@@ -90,13 +96,14 @@ class Tracking(BaseModel):
     asof: str
     mode: Literal["simulation", "confirmed"]
     receipts: list[Fill]
+    leader: bool = False
 
 
 @router.post("/follow")
 def tracking(account: Tracking, response: Response) -> dict:
     """按本机保存的配置重算，未确认的成交绝不以模拟结果补齐。"""
     response.headers["Cache-Control"] = "no-store"
-    r, summary, clock = _current()
+    r, summary, clock = _current(True) if account.leader else _current()
     if r.book["dates"][-1] != account.asof:
         raise HTTPException(409, "行情日期已变更，请重读行情")
     if not 0 < account.budget <= MAX_CAPITAL:

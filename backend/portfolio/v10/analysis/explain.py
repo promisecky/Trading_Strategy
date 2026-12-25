@@ -6,6 +6,7 @@ from __future__ import annotations
 from portfolio.analysis.focus.domestic.history import BOND, GOLD
 from portfolio.analysis.focus.profiles import HALF_MONTH
 from portfolio.analysis.focus.refine import BUY, INCOME, SMALL, TECH, WEEK
+from portfolio.v10.analysis.leader import Leader
 from portfolio.v10.analysis.model import TERMS, Replay
 from portfolio.v10.analysis.watch import observation
 
@@ -19,7 +20,14 @@ def _equity(r: Replay, c: str, d: str, buy: bool) -> str:
         "shares_delta_yi": "滞后份额变化（亿份）",
     }
     items = [f"{name} {row[k]:.4g}" for k, name in labels.items() if row.get(k) is not None]
-    if buy:
+    if buy and isinstance(r, Leader):
+        confirm = (
+            "科创预热前独立交易"
+            if d < r.tech_start
+            else ("近5日科创原始信号确认" if c == SMALL else "近10日小盘原始信号确认")
+        )
+        items.append(confirm + "，主仓上限 50%，按波动率缩减")
+    elif buy:
         days = r.calendar[: r.calendar.index(d) + 1]
         if c == SMALL and d < r.tech_start:
             items.append("科创仍在预热，上限 20%")
@@ -39,6 +47,8 @@ def _equity(r: Replay, c: str, d: str, buy: bool) -> str:
 def signal_detail(r: Replay, c: str, d: str, side: str) -> str:
     close = r.assets[c].bars[d]["close"]
     seen = f"{d} 收盘 {close:.3f} 元。"
+    if isinstance(r, Leader) and (c.endswith("+") or (c == GOLD and (c, d) in r.reasons)):
+        return seen + r.reasons[c, d]
     if c == BOND:
         return seen + "到达每 20 个交易日一次的检查日，本账户尚无国债持仓。首次建仓预算为 30%，持有后不按月补仓。"
     if c in (TECH, SMALL):

@@ -132,7 +132,7 @@ export function deleteEtf(code: string): Promise<EtfDeleteResult> {
   return request<EtfDeleteResult>(`/etfs/${code}`, { method: 'DELETE' }, 30_000)
 }
 
-export const fetchV10 = (signal: AbortSignal) => get<V10Overview>('/v10/overview', 30_000, signal)
+export const fetchV10 = (signal: AbortSignal, leader: boolean) => get<V10Overview>('/v10/overview?leader=' + leader, 30_000, signal)
 export const fetchV10Bars = (code: string, signal: AbortSignal) =>
   get<V10Bars>(`/v10/bars/${code}`, 30_000, signal)
 export const estimateV10 = (body: V10Account) => post<V10Plan>('/v10/estimate', body)

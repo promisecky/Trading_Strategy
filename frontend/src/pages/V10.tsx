@@ -46,7 +46,7 @@ function BookView({ data, unavailable }: { data: V10Overview; unavailable: boole
       <span>{data.daily.length} 个交易日</span>
       <span>当日盈亏 <b className={tone(change)}>{num(change)} 元</b></span>
       <span>现金 {num(last.cash)}</span><span>应收 {num(last.receivable)}</span>
-      <span>{Object.keys(last.units).length} 只持仓</span>
+      <span>{Object.keys(last.units).length} 笔持仓</span>
     </div>}
     <Summary data={data} />
     <nav>{pages.map((t, i) => <button key={t} aria-pressed={i === page} onClick={() => select(i)}>
@@ -66,9 +66,24 @@ function BookView({ data, unavailable }: { data: V10Overview; unavailable: boole
 }
 
 export default function V10() {
-  const { query, refresh } = useV10()
+  const [leader, set] = useState(() => {
+    try {
+      const choice = localStorage.getItem('portfolio.strategy')
+      if (choice) return choice === 'R22'
+      return !JSON.parse(localStorage.getItem('portfolio.v10.accounts.1') || '{}').active
+    } catch { return false }
+  })
+  function change(next: boolean) {
+    try { localStorage.setItem('portfolio.strategy', next ? 'R22' : 'V10') } catch { /* 仍可临时切换 */ }
+    set(next)
+  }
+  return <Workspace key={String(leader)} leader={leader} change={change} />
+}
+
+function Workspace({ leader, change }: { leader: boolean; change: (next: boolean) => void }) {
+  const { query, refresh } = useV10(leader)
   const market = query.data
-  const follow = useV10Follow(market)
+  const follow = useV10Follow(leader, market)
   const { selected, busy, save } = follow
   const [adding, setAdding] = useState(false)
   const data = selected ? follow.query.data : market
@@ -76,7 +91,11 @@ export default function V10() {
   useFollowRefresh(market?.plan, !!selected && !adding && !busy && !query.isError && !refresh.isPending, refresh.mutate)
   return <div className="v10">
     <header className="v-row">
-      <h1>五基金策略 <em>V10</em></h1>
+      <h1>ETF 组合</h1>
+      <div className="seg">
+        <button disabled={busy || adding} aria-pressed={leader} onClick={() => change(true)}>双宽基＋黄金 · R22</button>
+        <button disabled={busy || adding} aria-pressed={!leader} onClick={() => change(false)}>五基金 · V10</button>
+      </div>
       {market && !selected && <span>模拟回测 {market.daily[0].date} — {market.plan.asof} · {num(market.daily.length, 0)} 个交易日</span>}
       <div className="v-row right">
         {market && <span className={bad || market.plan.blocked ? 'warn' : 'fresh'}>● 数据截至 {market.plan.asof}</span>}
@@ -84,6 +103,11 @@ export default function V10() {
           {refresh.isPending ? '更新中…' : '更新行情'}</button>
       </div>
     </header>
+    <div className="notes">
+      <span>交易日自动更新 · 北京时间 08:50、16:50、19:50、21:50、23:50 · 服务启动补查</span>
+      {market?.update?.at && <span className={market.update.failed ? 'warn' : ''}> 最近检查 {market.update.at.slice(5, 16).replace('T', ' ')} {market.update.message}</span>}
+      {leader && <p>R22 独立记账，旧账户请切换至 V10。主仓和追加仓分列，＋表示同一基金的追加批次，下单使用六位代码。请按实际成交分别核对。</p>}
+    </div>
     {query.isPending && <p className="notes">核验行情、回放组合交易中…</p>}
     {bad && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}
       <button className="link" onClick={() => query.refetch()}>重新读取</button></p>}
