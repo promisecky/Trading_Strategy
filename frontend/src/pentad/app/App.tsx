@@ -1,0 +1,120 @@
+import { MoonOutlined, SunOutlined } from '@ant-design/icons';
+import { Button, Layout, Tooltip, Typography } from 'antd';
+import { lazy, Suspense } from 'react';
+import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import HeaderNav from '@pentad/app/layout/HeaderNav';
+import { useTheme } from '@pentad/theme/themeContext';
+import {
+  DATA_LIBRARY_PATH,
+  DEFAULT_DICTIONARY_PATH,
+  DOCS_PATH,
+  HOME_PATH,
+  LEGACY_DATA_TABS,
+  OPS_PATH,
+  RECORDS_PATH,
+  TODAY_PATH,
+  dataLibraryPath,
+  isDataDataset,
+  isDictionaryTab,
+  pentadLocalPath,
+} from '@pentad/app/routes';
+
+const HomePage = lazy(() => import('@pentad/features/home/HomePage'));
+const DocsPage = lazy(() => import('@pentad/features/docs/DocsPage'));
+const DataDictionary = lazy(() => import('@pentad/features/dictionary/DataDictionaryPage'));
+const TodayPage = lazy(() => import('@pentad/features/today/TodayPage'));
+const RecordsPage = lazy(() => import('@pentad/features/records/RecordsPage'));
+const EtfDetail = lazy(() => import('@pentad/features/etfs/EtfDetailPage'));
+const PipelinePage = lazy(() => import('@pentad/features/ops/PipelinePage'));
+
+const { Header, Content } = Layout;
+const { Text } = Typography;
+
+/** 顶栏常驻明暗切换；偏好写入 localStorage，未选择时跟随系统。 */
+function ThemeToggle() {
+  const { mode, toggle } = useTheme();
+  const label = mode === 'dark' ? '切换到浅色模式' : '切换到暗黑模式';
+  return (
+    <Tooltip title={label}>
+      <Button
+        type="text"
+        aria-label={label}
+        onClick={toggle}
+        icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+        style={{ color: 'rgba(255, 255, 255, 0.75)', marginLeft: 'auto', flex: 'none' }}
+      />
+    </Tooltip>
+  );
+}
+
+export default function App() {
+  return (
+    <Layout style={{ minHeight: 'calc(100vh - 64px)' }}>
+      <Header
+        className="app-header"
+        style={{ display: 'flex', alignItems: 'center', gap: 28, paddingInline: 20 }}
+      >
+        <Link to={HOME_PATH} style={{ color: 'inherit' }} aria-label="返回首页" title="返回首页">
+          <Text strong style={{ fontSize: 18 }}>Pentad</Text>
+        </Link>
+        <HeaderNav />
+        <ThemeToggle />
+      </Header>
+      <Content style={{ padding: 16 }}>
+        <Suspense fallback={null}>
+          {/* 挂在主应用 /pentad/* 下：子 Routes 匹配去掉前缀后的剩余路径 */}
+          <Routes>
+            <Route path={pentadLocalPath(HOME_PATH)} element={<HomePage />} />
+            <Route path="/dictionary" element={<Navigate to={DEFAULT_DICTIONARY_PATH} replace />} />
+            <Route path={pentadLocalPath(TODAY_PATH)} element={<TodayPage />} />
+            <Route path={pentadLocalPath(RECORDS_PATH)} element={<RecordsPage />} />
+            <Route path={pentadLocalPath(DATA_LIBRARY_PATH)} element={<Navigate to={dataLibraryPath()} replace />} />
+            <Route path="/dictionary/data/:dataset" element={<DataLibraryRoute />} />
+            <Route path="/dictionary/:tab" element={<DataDictionaryRoute />} />
+            <Route path="/etf/:code" element={<EtfDetail />} />
+            <Route path={pentadLocalPath(OPS_PATH)} element={<PipelinePage />} />
+            <Route path={pentadLocalPath(DOCS_PATH)} element={<DocsPage />} />
+            <Route path={`${pentadLocalPath(DOCS_PATH)}/:slug`} element={<DocsPage />} />
+            <Route path="*" element={<Navigate to={HOME_PATH} replace />} />
+          </Routes>
+        </Suspense>
+      </Content>
+    </Layout>
+  );
+}
+
+function DataDictionaryRoute() {
+  const { tab } = useParams();
+  const location = useLocation();
+  const legacyDataset = tab ? LEGACY_DATA_TABS[tab] : undefined;
+  if (legacyDataset) {
+    return (
+      <Navigate
+        to={{
+          pathname: dataLibraryPath(legacyDataset),
+          search: location.search,
+          hash: location.hash,
+        }}
+        replace
+      />
+    );
+  }
+  if (tab === 'data') {
+    return <Navigate to={dataLibraryPath()} replace />;
+  }
+  if (tab === 'today') {
+    return <Navigate to={TODAY_PATH} replace />;
+  }
+  if (!isDictionaryTab(tab)) {
+    return <Navigate to={DEFAULT_DICTIONARY_PATH} replace />;
+  }
+  return <DataDictionary tab={tab} />;
+}
+
+function DataLibraryRoute() {
+  const { dataset } = useParams();
+  if (!isDataDataset(dataset)) {
+    return <Navigate to={dataLibraryPath()} replace />;
+  }
+  return <DataDictionary tab="data" dataset={dataset} />;
+}

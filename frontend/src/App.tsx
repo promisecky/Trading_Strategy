@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/common/Layout'
 import ErrorBoundary from './components/common/ErrorBoundary'
@@ -24,6 +25,8 @@ import RealRate from './pages/RealRate'
 import HouseholdGov from './pages/HouseholdGov'
 import Response from './pages/Response'
 
+const Pentad = lazy(() => import('./pages/Pentad'))
+
 export default function App() {
   return (
     <BrowserRouter basename={__APP_BASE__ || undefined}>
@@ -42,6 +45,14 @@ export default function App() {
           <Route path="/bottom" element={<Navigate to="/v10" replace />} />
           <Route path="/bottom/archive" element={<Bottom />} />
           <Route path="/grid" element={<Grid />} />
+          <Route
+            path="/pentad/*"
+            element={
+              <Suspense fallback={<div className="text-gray-400 text-sm">加载 Pentad…</div>}>
+                <Pentad />
+              </Suspense>
+            }
+          />
           <Route path="/supply" element={<PrimaryExit />} />
           <Route path="/sentiment" element={<Sentiment />} />
           <Route path="/etfs" element={<EtfManage />} />

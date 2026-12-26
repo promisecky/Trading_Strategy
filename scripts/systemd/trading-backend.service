@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 WorkingDirectory=/root/workspace/TradingSystem/backend
+# 上交所份额 WAF 封锁时经本机 1089 SS 代理出口(主系统与 pentad 共用)
+Environment=SSE_PROXY_URL=http://127.0.0.1:1089
 ExecStart=/root/workspace/TradingSystem/.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8001
 Restart=always
 RestartSec=3

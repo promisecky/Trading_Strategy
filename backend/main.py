@@ -20,6 +20,7 @@ from base.scheduler.tasks import start_scheduler, stop_scheduler
 from bottom.api import router as bottom_router
 from grid.api import router as grid_router
 from mabuy.api import router as mabuy_router
+from pentad.integration import pentad_app, start_pentad, stop_pentad
 from portfolio.api import router as portfolio_router
 from portfolio.v10.api import router as v10_router
 from quad.api import router as quad_router
@@ -31,7 +32,9 @@ from value.api import router as value_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     start_scheduler()
+    start_pentad()
     yield
+    stop_pentad()
     stop_scheduler()
 
 
@@ -69,5 +72,8 @@ for router in (
 def health():
     return {"status": "ok"}
 
+
+# Pentad 独立策略子系统: 自有前端路由 /pentad/* 与自有 SQLite/调度, 与原系统互不干扰
+app.mount("/api/pentad", pentad_app)
 
 mount_frontend(app)

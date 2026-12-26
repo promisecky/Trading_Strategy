@@ -1,0 +1,325 @@
+{
+  "format": 2,
+  "generated_at": "2026-12-20 02:15:05",
+  "cutoff": "2026-12-18",
+  "source": "dailyscope.db",
+  "tables": {
+    "app_meta": {
+      "rows": 11,
+      "columns": [
+        "key",
+        "value",
+        "updated_at"
+      ],
+      "types": {
+        "key": "TEXT",
+        "value": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "app_meta.csv.gz",
+      "date_column": null
+    },
+    "etfs": {
+      "rows": 1915,
+      "columns": [
+        "code",
+        "name",
+        "fund_type",
+        "list_date",
+        "track_index",
+        "status",
+        "last_seen_at",
+        "delisted_at",
+        "updated_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "name": "TEXT",
+        "fund_type": "TEXT",
+        "list_date": "TEXT",
+        "track_index": "TEXT",
+        "status": "TEXT",
+        "last_seen_at": "TEXT",
+        "delisted_at": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "etfs.csv.gz",
+      "date_column": null
+    },
+    "etf_category_option": {
+      "rows": 6,
+      "columns": [
+        "value",
+        "label",
+        "description",
+        "sort_order",
+        "allow_industry",
+        "allow_board"
+      ],
+      "types": {
+        "value": "TEXT",
+        "label": "TEXT",
+        "description": "TEXT",
+        "sort_order": "INTEGER",
+        "allow_industry": "INTEGER",
+        "allow_board": "INTEGER"
+      },
+      "file": "etf_category_option.csv.gz",
+      "date_column": null
+    },
+    "etf_industry_option": {
+      "rows": 18,
+      "columns": [
+        "value",
+        "label",
+        "description",
+        "sort_order"
+      ],
+      "types": {
+        "value": "TEXT",
+        "label": "TEXT",
+        "description": "TEXT",
+        "sort_order": "INTEGER"
+      },
+      "file": "etf_industry_option.csv.gz",
+      "date_column": null
+    },
+    "etf_board_option": {
+      "rows": 3,
+      "columns": [
+        "value",
+        "label",
+        "description",
+        "sort_order"
+      ],
+      "types": {
+        "value": "TEXT",
+        "label": "TEXT",
+        "description": "TEXT",
+        "sort_order": "INTEGER"
+      },
+      "file": "etf_board_option.csv.gz",
+      "date_column": null
+    },
+    "etf_board_industry_link": {
+      "rows": 22,
+      "columns": [
+        "board",
+        "industry"
+      ],
+      "types": {
+        "board": "TEXT",
+        "industry": "TEXT"
+      },
+      "file": "etf_board_industry_link.csv.gz",
+      "date_column": null
+    },
+    "etf_category": {
+      "rows": 1915,
+      "columns": [
+        "code",
+        "category",
+        "industry",
+        "board"
+      ],
+      "types": {
+        "code": "TEXT",
+        "category": "TEXT",
+        "industry": "TEXT",
+        "board": "TEXT"
+      },
+      "file": "etf_category.csv.gz",
+      "date_column": null
+    },
+    "etf_industry_exposure": {
+      "rows": 2097,
+      "columns": [
+        "code",
+        "industry",
+        "weight"
+      ],
+      "types": {
+        "code": "TEXT",
+        "industry": "TEXT",
+        "weight": "REAL"
+      },
+      "file": "etf_industry_exposure.csv.gz",
+      "date_column": null
+    },
+    "trade_calendar": {
+      "rows": 8797,
+      "columns": [
+        "date"
+      ],
+      "types": {
+        "date": "TEXT"
+      },
+      "file": "trade_calendar.csv.gz",
+      "date_column": null
+    },
+    "indices": {
+      "rows": 11,
+      "columns": [
+        "code",
+        "name",
+        "updated_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "name": "TEXT",
+        "updated_at": "TEXT"
+      },
+      "file": "indices.csv.gz",
+      "date_column": null
+    },
+    "etf_daily": {
+      "rows": 1617463,
+      "columns": [
+        "date",
+        "code",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "raw_close"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "open": "REAL",
+        "close": "REAL",
+        "high": "REAL",
+        "low": "REAL",
+        "volume": "REAL",
+        "raw_close": "REAL"
+      },
+      "file": "etf_daily.csv.gz",
+      "date_column": "date"
+    },
+    "etf_shares": {
+      "rows": 1548811,
+      "columns": [
+        "date",
+        "code",
+        "shares_yi"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "shares_yi": "REAL"
+      },
+      "file": "etf_shares.csv.gz",
+      "date_column": "date"
+    },
+    "etf_share_scale": {
+      "rows": 4195,
+      "columns": [
+        "code",
+        "date",
+        "ratio",
+        "method",
+        "detected_at"
+      ],
+      "types": {
+        "code": "TEXT",
+        "date": "TEXT",
+        "ratio": "REAL",
+        "method": "TEXT",
+        "detected_at": "TEXT"
+      },
+      "file": "etf_share_scale.csv.gz",
+      "date_column": "date"
+    },
+    "etf_adjust_event": {
+      "rows": 69,
+      "columns": [
+        "code",
+        "ex_date",
+        "kind",
+        "factor",
+        "offset",
+        "source",
+        "evidence_json",
+        "detected_at",
+        "applied_at",
+        "applied_factor",
+        "applied_offset",
+        "basis_version",
+        "note"
+      ],
+      "types": {
+        "code": "TEXT",
+        "ex_date": "TEXT",
+        "kind": "TEXT",
+        "factor": "REAL",
+        "offset": "REAL",
+        "source": "TEXT",
+        "evidence_json": "TEXT",
+        "detected_at": "TEXT",
+        "applied_at": "TEXT",
+        "applied_factor": "REAL",
+        "applied_offset": "REAL",
+        "basis_version": "TEXT",
+        "note": "TEXT"
+      },
+      "file": "etf_adjust_event.csv.gz",
+      "date_column": "ex_date"
+    },
+    "etf_adjust_state": {
+      "rows": 1721,
+      "columns": [
+        "code",
+        "basis_kind",
+        "basis_version",
+        "basis_at",
+        "last_audit_at",
+        "last_audit_end",
+        "pending_reason",
+        "note"
+      ],
+      "types": {
+        "code": "TEXT",
+        "basis_kind": "TEXT",
+        "basis_version": "TEXT",
+        "basis_at": "TEXT",
+        "last_audit_at": "TEXT",
+        "last_audit_end": "TEXT",
+        "pending_reason": "TEXT",
+        "note": "TEXT"
+      },
+      "file": "etf_adjust_state.csv.gz",
+      "date_column": null
+    },
+    "index_daily": {
+      "rows": 54882,
+      "columns": [
+        "date",
+        "code",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volume",
+        "amount_yi",
+        "cons_number",
+        "pe"
+      ],
+      "types": {
+        "date": "TEXT",
+        "code": "TEXT",
+        "open": "REAL",
+        "close": "REAL",
+        "high": "REAL",
+        "low": "REAL",
+        "volume": "REAL",
+        "amount_yi": "REAL",
+        "cons_number": "REAL",
+        "pe": "REAL"
+      },
+      "file": "index_daily.csv.gz",
+      "date_column": "date"
+    }
+  },
+  "total_rows": 3241936
+}

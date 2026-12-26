@@ -7,6 +7,11 @@ const appBase = process.env.VITE_APP_BASE || ''
 export default defineConfig({
   plugins: [react()],
   base: appBase || '/',
+  resolve: {
+    alias: {
+      '@pentad': decodeURIComponent(new URL('./src/pentad', import.meta.url).pathname),
+    },
+  },
   define: {
     __APP_BASE__: JSON.stringify(appBase),
   },

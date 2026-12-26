@@ -21,6 +21,7 @@
 ```bash
 cd backend && ruff check . && ruff format --check . && mypy .
 cd backend && pytest -q                        # 全量测试
+cd backend && pytest pentad/tests -q            # Pentad 子系统测试(157 项, 原样迁入)
 cd backend && pytest tests/test_zz.py -q       # 单文件（pytest.ini 已设 pythonpath=.）
 cd frontend && npm run lint                    # eslint，0 error（react-refresh warning 属容忍）
 cd frontend && npm run build                   # = tsc && vite build（无独立 typecheck 脚本）
@@ -81,6 +82,11 @@ backend/
 # 顶层: cli/（外部 Agent 读库出口，见第 0 节失效说明）、scripts/（直跑脚本）、docs/（算法/数据血缘文档）
 # 独立策略模块(各自五件套 config/store/engine/fetch/api + 自有表, 互不复用, 禁止交叉引用):
 #   value/ 价值回归个股 · bottom/ 寻底 · mabuy/ 破线买入(年线/半年线跌破+止盈, 实验性质, 页面在个股策略页的"破线买入"tab) · supply/ 解禁减持
+#   pentad/ 全天候策略+数据字典完整子系统(https://gitee.com/hwang-chan/pentad 原样迁入, 策略代码不改):
+#       自有 SQLite(~/.etf-monitor/pentad/dailyscope.db, PENTAD_HOME 可覆盖)/调度线程/种子快照(种子 38MB),
+#       后端 pentad/integration.py 构建 pentad_app 并 app.mount("/api/pentad", pentad_app) → 外部路径 /api/pentad/api/...;
+#       前端 src/pentad/ 经 @pentad 别名迁入, 挂在 /pentad/*(侧边栏个股策略 → Pentad·全天候策略),
+#       frontend client.ts 的 API_BASE = `${__APP_BASE__}/api/pentad`; 原 pentad ruff/mypy 风格不纳入主仓门槛(排除了)
 #   quad/ 四标的分型择时(510300/510500 估值回归 + 159949/588000 趋势确认, 独立页面 /quad,
 #       侧边栏"个股策略"排在价值回归之上; v2 规则: 510500 加10日确认+浮盈保护(10%/12%),
 #       159949 确认3日+ATR14追高闸+浮盈保护, 588000 按15%目标波动缩仓; RULES_VERSION=quad-v2;

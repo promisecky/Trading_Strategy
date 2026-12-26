@@ -16,6 +16,7 @@ const NAV_GROUPS = [
       { to: '/value', label: '价值回归·个股' },
       { to: '/v10', label: 'ETF 组合 · R22' },
       { to: '/grid', label: '网格·日K工作台' },
+      { to: '/pentad', label: 'Pentad·全天候策略' },
     ],
   },
   {
@@ -52,7 +53,10 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 function NavGroup({ label, items }: { label: string; items: { to: string; label: string }[] }) {
   const location = useLocation()
-  const active = items.some(i => i.to === location.pathname)
+  // /pentad 为独立子系统入口，其子路由(/pentad/records 等)也应激活并展开该分组
+  const active = items.some(
+    i => location.pathname === i.to || (i.to === '/pentad' && location.pathname.startsWith('/pentad/')),
+  )
   const [open, setOpen] = useState(active)
 
   useEffect(() => { if (active) setOpen(true) }, [active])

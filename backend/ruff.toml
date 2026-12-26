@@ -1,6 +1,8 @@
 # 后端 lint 配置(ruff)
 target-version = "py39"
 line-length = 120
+# pentad 为原样迁入的独立策略子系统(自有 ruff 配置/风格), 不纳入主仓 lint/format 门槛
+extend-exclude = ["pentad"]
 
 [lint]
 # 存量规则暂缓(待专项清理, 勿随意启用):
