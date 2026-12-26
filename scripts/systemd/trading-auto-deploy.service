@@ -1,0 +1,11 @@
+[Unit]
+Description=TradingSystem auto deploy (poll promise/main, verify, restart)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/workspace/TradingSystem
+ExecStart=/root/workspace/TradingSystem/scripts/auto_deploy.sh
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+TimeoutStartSec=900
