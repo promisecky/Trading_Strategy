@@ -6,10 +6,10 @@ Wants=network-online.target
 [Service]
 WorkingDirectory=/root/workspace/TradingSystem/frontend
 # 先构建 dist 再起 preview(端口5174不变, SSH隧道/CF/新加坡反代无需改动);
-# build 约60s, 放宽启动超时。改前端代码后 restart 本服务即自动重建。
+# build 约数分钟(引入 antd/pentad 后模块数 3931), 放宽启动超时到 600s。改前端代码后 restart 本服务即自动重建。
 ExecStartPre=/usr/bin/npm run build
 ExecStart=/usr/bin/npm run preview
-TimeoutStartSec=240
+TimeoutStartSec=600
 Restart=always
 RestartSec=3
 StandardOutput=append:/root/workspace/TradingSystem/logs/frontend.log
