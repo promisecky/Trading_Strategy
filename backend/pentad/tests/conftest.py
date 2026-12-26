@@ -5,4 +5,5 @@ from __future__ import annotations
 import os
 import tempfile
 
-os.environ.setdefault("PENTAD_HOME", tempfile.mkdtemp(prefix="pentad-dict-test-"))
+os.environ["PENTAD_HOME"] = tempfile.mkdtemp(prefix="pentad-dict-test-")
+os.environ["PENTAD_ENABLE_SCHEDULER"] = "0"

@@ -251,6 +251,7 @@ npm run build   # tsc && vite build
 - [份额时效、续单和闲钱融出研究](docs/etf_resilience.md) 运行 `scripts/strategy_research/resilience.py . replay.json`，使用 `decade-v5.json.gz` 和 `repo-v8.json.gz`。原信号日期、信息到齐日和成交日分离，回购本金、费用与已交收利息单独核对。仅限离线，不假设实际券商能在次日开盘前解冻。
 - [境内场内基金跨资产研究](docs/etf_domestic.md) 在离线包运行 `scripts/strategy_research/domestic.py . replay.json`，使用 `decade-v5.json.gz`、`domestic-v9.json.gz`。只模拟上交所人民币基金，闲钱不计息，跨境基金单列。主对照与事后剔除黄金大单、波动缓冲实验分离，不接入正式版或 Beta。 `scripts/strategy_research/share_evidence.py observations` 离线查看有时间戳的上交所份额证据，显式采样才会先查库再拉取，禁止把首次观测倒填到经济日。
 - [境内五基金最终候选](docs/etf_final.md) 在离线包用 `python -B -X utf8 scripts/strategy_research/final_portfolio.py . replay.json`。沿用第九轮两份快照，2024 年末截断筛选 72 组后锁定，再用完整连续账户检验。连续账本上浮限价默认仍为 5%，其他档只作压力测试。不得把后段诊断用于同轮重选，未接入正式版或 Beta。
+- [Pentad 跟投与回测](docs/pentad_follow.md) 挂在 /pentad/follow。后端 pentad/follow/ 只读正式日表，官方毛回放、次日模拟和手工回单分开。前端 src/pentad/features/follow/ 本机保存账本。过期、缺原价、数据降级或未核对时禁止提供可执行计划。回归时单跑 pytest pentad/tests -q。
 - [五基金策略 V10 工作台](docs/v10_workbench.md) 在个股策略中替换原寻底入口。前端 `/v10`，旧 `/bottom` 跳转，新归档地址 `/bottom/archive`。共用锁定研究引擎，在 `backend/portfolio/v10/` 校验并回放冻结输入与追加日记录，只对次日开盘前完整数据生成模拟委托和个人试算。历史账本初始 100 万元。跟投账户独立纯现金起算，保留策略日历。跟投页可见时按需补缺，配置和回单由浏览器本机保存，POST 重放不落库。模拟与确认回单两账分离，禁止以模拟替代缺失回单。无券商连接，不更改单只 ETF 正式版或 Beta。
 
 - [双宽基与黄金 R22](docs/r22_workbench.md) 与五基金 V10 共用 /v10 和收盘增量。R22 使用 512100、588000、518880，追加仓分账，共享申报容量。510300 和 510500 只参与评分。首次进入默认新版，已有活动 V10 账户保留旧版。禁止跨策略回单导入。交易日按北京时间 08:50、16:50、19:50、21:50、23:50 和服务启动时补查，后台、手动共用写锁和冷却。新研究不直接接入。

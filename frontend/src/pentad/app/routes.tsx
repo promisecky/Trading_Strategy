@@ -24,6 +24,7 @@ export const CALENDAR_PATH = `${PENTAD_BASE}/dictionary/calendar`;
 export const SCHEDULE_PATH = `${PENTAD_BASE}/dictionary/schedule`;
 export const DEFAULT_DICTIONARY_PATH = CALENDAR_PATH;
 export const TODAY_PATH = `${PENTAD_BASE}/dictionary/today`;
+export const FOLLOW_PATH = `${PENTAD_BASE}/follow`;
 export const RECORDS_PATH = `${PENTAD_BASE}/records`;
 export const DATA_LIBRARY_PATH = `${PENTAD_BASE}/dictionary/data`;
 export const OPS_PATH = `${PENTAD_BASE}/ops/pipeline`;

@@ -6,6 +6,7 @@ import {
   DOCS_PATH,
   PENTAD_BASE,
   RECORDS_PATH,
+  FOLLOW_PATH,
   SCHEDULE_PATH,
   TODAY_PATH,
   dataLibraryPath,
@@ -34,7 +35,8 @@ export default function HeaderNav() {
   const docsActive = pathname === DOCS_PATH || pathname.startsWith(`${DOCS_PATH}/`);
 
   return (
-    <Space size={24}>
+    <Space size={18}>
+      <Link to={FOLLOW_PATH} style={navStyle(pathname === FOLLOW_PATH)}>跟投与回测</Link>
       <Link to={TODAY_PATH} style={navStyle(todayActive)}>
         今日
       </Link>

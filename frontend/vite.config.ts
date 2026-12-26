@@ -9,7 +9,7 @@ export default defineConfig({
   base: appBase || '/',
   resolve: {
     alias: {
-      '@pentad': decodeURIComponent(new URL('./src/pentad', import.meta.url).pathname),
+      '@pentad': decodeURIComponent(new URL('./src/pentad', import.meta.url).pathname).replace(/^\/(?=[A-Za-z]:)/, ''),
     },
   },
   define: {

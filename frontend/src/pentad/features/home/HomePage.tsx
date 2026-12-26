@@ -5,6 +5,7 @@ import {
   DOCS_PATH,
   OPS_PATH,
   RECORDS_PATH,
+  FOLLOW_PATH,
   TODAY_PATH,
   dataLibraryPath,
 } from '@pentad/app/routes';
@@ -92,8 +93,9 @@ export default function HomePage() {
             message="这是研究与复盘工具，不是投资建议，也不执行交易。历史收益不代表未来。"
           />
           <Space wrap size={8}>
+            <Link to={FOLLOW_PATH}><Button type="primary">跟投与回测</Button></Link>
             <Link to={TODAY_PATH}>
-              <Button type="primary">查看今日市场</Button>
+              <Button>查看今日市场</Button>
             </Link>
             <Link to={RECORDS_PATH}>
               <Button>查看历史记录</Button>

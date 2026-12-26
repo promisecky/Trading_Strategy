@@ -11,10 +11,11 @@
 from __future__ import annotations
 
 import sqlite3
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+from pentad.core.revision import bump
 
 QFQ_REVISION_KEY = "qfq_revision"
 SHARE_SCALE_REVISION_KEY = "share_scale_revision"
@@ -156,7 +157,7 @@ def bump_category_revision(
     repair_from: str = "2015-01-01",
 ) -> None:
     """分类/行业/暴露/板块联动等口径变化：递增分类版本并写一条待修复日志。"""
-    _meta_set(conn, CATEGORY_REVISION_KEY, str(time.time_ns()))
+    bump(conn, CATEGORY_REVISION_KEY)
     record_change(
         conn,
         source="category",

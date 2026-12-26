@@ -25,9 +25,11 @@ from pentad.api.routers.pages import records as records_api
 from pentad.api.routers.pages import today as today_api
 from pentad.composition import Application, build_application, build_services, ensure_schemas
 from pentad.core.config import load_agent_env
+from pentad.follow.api import router as follow_router
 from pentad.scheduler import loop as scheduler_loop
 
 _ROUTERS: tuple[APIRouter, ...] = (
+    follow_router,
     calendar_api.router,
     etfs_api.router,
     macro_api.router,

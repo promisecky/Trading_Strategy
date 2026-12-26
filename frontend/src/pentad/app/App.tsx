@@ -9,6 +9,7 @@ import {
   DEFAULT_DICTIONARY_PATH,
   DOCS_PATH,
   HOME_PATH,
+  FOLLOW_PATH,
   LEGACY_DATA_TABS,
   OPS_PATH,
   RECORDS_PATH,
@@ -19,6 +20,7 @@ import {
   pentadLocalPath,
 } from '@pentad/app/routes';
 
+const FollowPage = lazy(() => import('@pentad/features/follow/FollowPage'));
 const HomePage = lazy(() => import('@pentad/features/home/HomePage'));
 const DocsPage = lazy(() => import('@pentad/features/docs/DocsPage'));
 const DataDictionary = lazy(() => import('@pentad/features/dictionary/DataDictionaryPage'));
@@ -52,10 +54,10 @@ export default function App() {
     <Layout style={{ minHeight: 'calc(100vh - 64px)' }}>
       <Header
         className="app-header"
-        style={{ display: 'flex', alignItems: 'center', gap: 28, paddingInline: 20 }}
+        style={{ display: 'flex', alignItems: 'center', gap: 18, paddingInline: 16, overflowX: 'auto', whiteSpace: 'nowrap' }}
       >
         <Link to={HOME_PATH} style={{ color: 'inherit' }} aria-label="返回首页" title="返回首页">
-          <Text strong style={{ fontSize: 18 }}>Pentad</Text>
+          <Text strong style={{ fontSize: 18, color: "#fff" }}>Pentad</Text>
         </Link>
         <HeaderNav />
         <ThemeToggle />
@@ -67,6 +69,7 @@ export default function App() {
             <Route path={pentadLocalPath(HOME_PATH)} element={<HomePage />} />
             <Route path="/dictionary" element={<Navigate to={DEFAULT_DICTIONARY_PATH} replace />} />
             <Route path={pentadLocalPath(TODAY_PATH)} element={<TodayPage />} />
+            <Route path={pentadLocalPath(FOLLOW_PATH)} element={<FollowPage />} />
             <Route path={pentadLocalPath(RECORDS_PATH)} element={<RecordsPage />} />
             <Route path={pentadLocalPath(DATA_LIBRARY_PATH)} element={<Navigate to={dataLibraryPath()} replace />} />
             <Route path="/dictionary/data/:dataset" element={<DataLibraryRoute />} />

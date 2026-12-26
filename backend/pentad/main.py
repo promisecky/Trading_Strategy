@@ -15,6 +15,7 @@ from pentad.api.routers.pages import records as records_api
 from pentad.api.routers.pages import today as today_api
 from pentad.composition import build_application, build_services, ensure_schemas
 from pentad.core.config import load_agent_env
+from pentad.follow.api import router as follow_router
 from pentad.scheduler import loop as scheduler_loop
 
 app = FastAPI(title="Pentad Dictionary", version="0.1.0")
@@ -49,6 +50,7 @@ def health() -> dict:
     return {"ok": True, "app": "pentad-dictionary"}
 
 
+app.include_router(follow_router)
 app.include_router(calendar_api.router)
 app.include_router(etfs_api.router)
 app.include_router(macro_api.router)

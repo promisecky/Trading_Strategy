@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import time
+import sqlite3
 from datetime import datetime
 from typing import Any
 
 from pentad.core.db import get_conn
+from pentad.core.revision import bump
 
 SHARE_SCALE_REVISION_KEY = "share_scale_revision"
 
@@ -16,26 +17,18 @@ def share_scale_revision(conn=None) -> str:
     target = conn or get_conn()
     try:
         row = target.execute("SELECT value FROM app_meta WHERE key=?", (SHARE_SCALE_REVISION_KEY,)).fetchone()
-    except Exception:  # noqa: BLE001 - 最小测试库可能没有 app_meta
+    except Exception:
         return ""
     return str(row[0]) if row and row[0] is not None else ""
 
 
-def _bump_share_scale_revision(conn) -> str:
-    value = str(time.time_ns())
+def _bump_share_scale_revision(conn: sqlite3.Connection) -> str:
     try:
-        conn.execute(
-            "INSERT INTO app_meta (key, value, updated_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-            (
-                SHARE_SCALE_REVISION_KEY,
-                value,
-                datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            ),
-        )
-    except Exception:  # noqa: BLE001
-        pass
-    return value
+        return bump(conn, SHARE_SCALE_REVISION_KEY)
+    except sqlite3.OperationalError as exc:
+        if "no such table: app_meta" not in str(exc):
+            raise
+        return ""
 
 
 def upsert_day(date: str, shares_by_code: dict[str, float], known_codes: set[str]) -> int:
@@ -58,10 +51,7 @@ def upsert_day(date: str, shares_by_code: dict[str, float], known_codes: set[str
         row["code"]
         for row in rows
         if row["code"] in existing
-        and (
-            existing[row["code"]] is None
-            or abs(float(existing[row["code"]]) - float(row["shares_yi"])) > 1e-9
-        )
+        and (existing[row["code"]] is None or abs(float(existing[row["code"]]) - float(row["shares_yi"])) > 1e-9)
     ]
     inserted_codes = [row["code"] for row in rows if row["code"] not in existing]
     with conn:
@@ -164,23 +154,7 @@ def upsert_scales(events: list[dict[str, Any]]) -> int:
     if not events:
         return 0
     conn = get_conn()
-    changed: list[dict[str, Any]] = []
-    for event in events:
-        code = str(event["code"])
-        day = str(event["date"])[:10]
-        ratio = float(event["ratio"])
-        method = str(event["method"])
-        existing = conn.execute(
-            "SELECT ratio, method FROM etf_share_scale WHERE code=? AND date=?",
-            (code, day),
-        ).fetchone()
-        if existing is None:
-            changed.append({"code": code, "date": day, "ratio": ratio, "method": method})
-            continue
-        same_ratio = abs(float(existing["ratio"]) - ratio) <= 1e-9
-        same_method = str(existing["method"]) == method
-        if not (same_ratio and same_method):
-            changed.append({"code": code, "date": day, "ratio": ratio, "method": method})
+    changed = _changes(conn, events)
     if not changed:
         return len(events)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -207,3 +181,24 @@ def upsert_scales(events: list[dict[str, Any]]) -> int:
                 detail=f"份额跳变甄别: {event['method']} ratio={event['ratio']:.6f}",
             )
     return len(events)
+
+
+def _changes(conn: sqlite3.Connection, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    changed: list[dict[str, Any]] = []
+    for event in events:
+        code = str(event["code"])
+        day = str(event["date"])[:10]
+        ratio = float(event["ratio"])
+        method = str(event["method"])
+        existing = conn.execute(
+            "SELECT ratio, method FROM etf_share_scale WHERE code=? AND date=?",
+            (code, day),
+        ).fetchone()
+        if existing is None:
+            changed.append({"code": code, "date": day, "ratio": ratio, "method": method})
+            continue
+        same_ratio = abs(float(existing["ratio"]) - ratio) <= 1e-9
+        same_method = str(existing["method"]) == method
+        if not (same_ratio and same_method):
+            changed.append({"code": code, "date": day, "ratio": ratio, "method": method})
+    return changed

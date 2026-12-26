@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import time
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from pentad.core.revision import bump
 from pentad.finance.marketdata import adjustments as pure
 
 QFQ_REVISION_KEY = "qfq_revision"
@@ -76,9 +76,7 @@ def qfq_revision(conn: sqlite3.Connection) -> str | None:
 
 
 def bump_qfq_revision(conn: sqlite3.Connection) -> str:
-    value = str(time.time_ns())
-    _meta_set(conn, QFQ_REVISION_KEY, value)
-    return value
+    return bump(conn, QFQ_REVISION_KEY)
 
 
 def get_state(conn: sqlite3.Connection, code: str) -> dict[str, Any] | None:
@@ -144,21 +142,7 @@ def upsert_event(
     evidence: Mapping[str, Any] | None = None,
     note: str | None = None,
 ) -> dict[str, Any]:
-    if isinstance(event, pure.InferredEvent):
-        ex_date = event.ex_date
-        factor = round(event.factor, 10)
-        offset = round(event.offset, 10)
-        kind = event.kind
-        evidence = evidence or {
-            "pre_samples": event.pre_samples,
-            "post_samples": event.post_samples,
-            "residual": event.residual,
-        }
-    else:
-        ex_date = str(event["ex_date"])
-        factor = round(float(event.get("factor", 1.0)), 10)
-        offset = round(float(event.get("offset", 0.0)), 10)
-        kind = str(event.get("kind", "unknown"))
+    ex_date, factor, offset, kind, evidence = _describe(event, evidence)
     now = _now()
     conn.execute(
         "INSERT INTO etf_adjust_event "
@@ -189,9 +173,7 @@ def upsert_event(
             note,
         ),
     )
-    row = conn.execute(
-        "SELECT * FROM etf_adjust_event WHERE code=? AND ex_date=?", (code, ex_date)
-    ).fetchone()
+    row = conn.execute("SELECT * FROM etf_adjust_event WHERE code=? AND ex_date=?", (code, ex_date)).fetchone()
     return dict(row) if row else {}
 
 
@@ -219,19 +201,7 @@ def apply_event(
     force: bool = False,
 ) -> int:
     """把一个事件的仿射变换应用到除权日前的 qfq OHLC; 幂等。"""
-    if isinstance(event, pure.InferredEvent):
-        ex_date, factor, offset, kind = event.ex_date, event.factor, event.offset, event.kind
-        evidence: Mapping[str, Any] | None = {
-            "pre_samples": event.pre_samples,
-            "post_samples": event.post_samples,
-            "residual": event.residual,
-        }
-    else:
-        ex_date = str(event["ex_date"])
-        factor = float(event.get("factor", 1.0))
-        offset = float(event.get("offset", 0.0))
-        kind = str(event.get("kind", "unknown"))
-        evidence = event.get("evidence")  # type: ignore[assignment]
+    ex_date, factor, offset, kind, evidence = _fields(event)
     if not force and not is_trusted(conn, code):
         raise ValueError(f"{code} qfq 基准未修复, 不能增量套用事件")
     existing = conn.execute(
@@ -288,3 +258,38 @@ def pending_events(conn: sqlite3.Connection, code: str | None = None) -> list[di
     sql += " ORDER BY ex_date, code"
     return [dict(row) for row in conn.execute(sql, params)]
 
+
+def _fields(event: Mapping[str, Any] | pure.InferredEvent) -> tuple:
+    if isinstance(event, pure.InferredEvent):
+        ex_date, factor, offset, kind = event.ex_date, event.factor, event.offset, event.kind
+        evidence: Mapping[str, Any] | None = {
+            "pre_samples": event.pre_samples,
+            "post_samples": event.post_samples,
+            "residual": event.residual,
+        }
+    else:
+        ex_date = str(event["ex_date"])
+        factor = float(event.get("factor", 1.0))
+        offset = float(event.get("offset", 0.0))
+        kind = str(event.get("kind", "unknown"))
+        evidence = event.get("evidence")  # type: ignore[assignment]
+    return ex_date, factor, offset, kind, evidence
+
+
+def _describe(event: Mapping[str, Any] | pure.InferredEvent, evidence: Mapping[str, Any] | None) -> tuple:
+    if isinstance(event, pure.InferredEvent):
+        ex_date = event.ex_date
+        factor = round(event.factor, 10)
+        offset = round(event.offset, 10)
+        kind = event.kind
+        evidence = evidence or {
+            "pre_samples": event.pre_samples,
+            "post_samples": event.post_samples,
+            "residual": event.residual,
+        }
+    else:
+        ex_date = str(event["ex_date"])
+        factor = round(float(event.get("factor", 1.0)), 10)
+        offset = round(float(event.get("offset", 0.0)), 10)
+        kind = str(event.get("kind", "unknown"))
+    return ex_date, factor, offset, kind, evidence
