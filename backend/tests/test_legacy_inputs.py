@@ -6,7 +6,6 @@ import pytest
 
 from base.config import AKSHARE_TIMEOUT
 from base.fetch import shares
-from mabuy import fetch, quotes
 from value.engine import buy_signals
 from value.execution import _next_cooldown
 
@@ -20,27 +19,6 @@ def test_lof_snapshot_converts_amount_and_caches(monkeypatch: pytest.MonkeyPatch
         assert shares.fetch_shares_sse_lof() == {"501001": 1.25}
     get.assert_called_once()
     assert get.call_args.kwargs["timeout"] == AKSHARE_TIMEOUT
-
-
-@pytest.mark.parametrize("payload", [None, [], {"data": []}, {"data": "error"}])
-def test_index_rejects_bad_envelope(payload: object) -> None:
-    with patch.object(fetch, "_get_json", return_value=payload):
-        bars, warnings = fetch.fetch_csindex("H00151", "2024-01-01", "2024-01-03")
-    assert not bars and warnings
-
-
-@pytest.mark.parametrize(
-    ("requested", "returned"), [("bfq", "qfqday"), ("qfq", "day"), ("bfq", "day"), ("qfq", "qfqday")]
-)
-def test_tencent_never_interchanges_raw_and_adjusted(requested: str, returned: str) -> None:
-    day = "2024-01-02"
-    payload = {"code": 0, "data": {"sh510720": {returned: [[day, "1", "2", "3", "1", "200"]]}}}
-    with patch.object(quotes, "_get_json", return_value=payload), patch.object(quotes.time, "sleep"):
-        bars = quotes.fetch_tencent("sh510720", requested, "2024-01-01", "2024-01-03")
-    if (requested == "bfq") == (returned == "day"):
-        assert len(bars) == 1 and bars[0]["close"] == 2
-    else:
-        assert not bars
 
 
 def test_repeated_stop_cooldown_is_opt_in_and_per_symbol() -> None:

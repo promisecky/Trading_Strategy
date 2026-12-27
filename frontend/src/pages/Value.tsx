@@ -1,4 +1,3 @@
-import MaBuyPanel from '../components/value/MaBuyPanel'
 import { useValueWorkspace } from '../components/value/useValueWorkspace'
 import ValueOverview from '../components/value/ValueOverview'
 import ValueReplay from '../components/value/ValueReplay'
@@ -7,18 +6,8 @@ import ValueAdmin from '../components/value/ValueAdmin'
 
 export default function Value() {
   const workspace = useValueWorkspace()
-  const { tab, overview, ov, runJob, pageTitle, tabBar } = workspace
-  if (overview.isLoading && tab !== 'mabuy') return <div className="text-gray-400 text-center py-20">价值回归数据加载中...</div>
-  // 破线买入策略: 独立数据体系(mabuy_*), 不依赖价值回归是否就绪
-  if (tab === 'mabuy') {
-    return (
-      <div className="space-y-4">
-        {pageTitle}
-        {tabBar}
-        <MaBuyPanel />
-      </div>
-    )
-  }
+  const { overview, ov, runJob, pageTitle, tabBar } = workspace
+  if (overview.isLoading) return <div className="text-gray-400 text-center py-20">价值回归数据加载中...</div>
 
   if (!ov?.ready) {
     return (

@@ -19,7 +19,6 @@ from base.api.static import mount_frontend
 from base.scheduler.tasks import start_scheduler, stop_scheduler
 from bottom.api import router as bottom_router
 from grid.api import router as grid_router
-from mabuy.api import router as mabuy_router
 from pentad.integration import pentad_app, start_pentad, stop_pentad
 from portfolio.api import router as portfolio_router
 from portfolio.v10.api import router as v10_router
@@ -61,7 +60,6 @@ for router in (
     supply_router,
     value_router,
     bottom_router,
-    mabuy_router,
     quad_router,
     grid_router,
 ):

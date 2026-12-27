@@ -81,7 +81,7 @@ backend/
 
 # 顶层: cli/（外部 Agent 读库出口，见第 0 节失效说明）、scripts/（直跑脚本）、docs/（算法/数据血缘文档）
 # 独立策略模块(各自五件套 config/store/engine/fetch/api + 自有表, 互不复用, 禁止交叉引用):
-#   value/ 价值回归个股 · bottom/ 寻底 · mabuy/ 破线买入(年线/半年线跌破+止盈, 实验性质, 页面在个股策略页的"破线买入"tab) · supply/ 解禁减持
+#   value/ 价值回归个股 · bottom/ 寻底 · supply/ 解禁减持
 #   pentad/ 全天候策略+数据字典完整子系统(https://gitee.com/hwang-chan/pentad 原样迁入, 策略代码不改):
 #       自有 SQLite(~/.etf-monitor/pentad/dailyscope.db, PENTAD_HOME 可覆盖)/调度线程/种子快照(种子 38MB),
 #       后端 pentad/integration.py 构建 pentad_app 并 app.mount("/api/pentad", pentad_app) → 外部路径 /api/pentad/api/...;
@@ -111,7 +111,7 @@ backend/
 | 目录 | 职责 |
 |---|---|
 | `pages/` | 路由页面组件（每页一文件，超 300 行拆子组件） |
-| `components/common/` | 跨域通用（`Layout`、`EtfSelector`、`chartZoom` 缩放工具） |
+| `components/common/` | 跨域通用（`Layout`、`navConfig`/`SectionLayout`/`SectionTabs` 策略与资料分组 Tab、`EtfSelector`、`chartZoom` 缩放工具） |
 | `components/resonance/` | 共振页（`ResonanceChart/Heatmap/Lights/EvidencePanel/MethodNote`、`klineOption`/`macdOption`/`emaOverlay`） |
 | `components/monitor/` | 大盘监控（`EtfSignalGrid`、`SignalCard`） |
 | `components/kline/` | K线/对比图（`KlineChart`、`CompareKline`、`SignalHistoryChart`、`RangeStatsPanel` 及 option 构建、区间统计/标记工具） |

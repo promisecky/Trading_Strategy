@@ -1,113 +1,42 @@
 import { useState, useEffect } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import useIsMobile from '../../hooks/useIsMobile'
+import { RESOURCE_NAV, STRATEGY_NAV, isNavActive, type NavItem } from './navConfig'
 
-const TOP_NAV = [
-  { to: '/resonance', label: 'ETF择时总览' },
-  { to: '/compare', label: 'ETF走势对比' },
-  { to: '/portfolio', label: 'ETF组合回测' },
-]
-
-const NAV_GROUPS = [
-  {
-    label: '个股策略',
-    items: [
-      { to: '/quad', label: '四标的·估值趋势' },
-      { to: '/value', label: '价值回归·个股' },
-      { to: '/v10', label: 'ETF 组合 · R22' },
-      { to: '/grid', label: '网格·日K工作台' },
-      { to: '/pentad', label: 'Pentad·全天候策略' },
-    ],
-  },
-  {
-    label: '逻辑说明',
-    items: [
-      { to: '/framework', label: '交易框架' },
-      { to: '/policy', label: '政策底色' },
-      { to: '/macro', label: '宏观杠杆' },
-      { to: '/real-rate', label: '实际利率' },
-      { to: '/household', label: '居民 vs 政府' },
-      { to: '/response', label: '实战配置' },
-    ],
-  },
-  {
-    label: '辅助数据',
-    items: [
-      { to: '/sentiment', label: '市场宏观指标' },
-      { to: '/supply', label: '一级退出监测' },
-      { to: '/monitor', label: 'ETF流向分析' },
-      { to: '/etfs', label: 'ETF 管理' },
-      { to: '/data', label: '数据管理' },
-      { to: '/tasks', label: '定时任务' },
-      { to: '/calendar', label: '交易日历' },
-    ],
-  },
-]
-
-const linkClass = ({ isActive }: { isActive: boolean }) =>
+const itemClass = (active: boolean) =>
   `block px-3 py-2 rounded text-sm transition-colors ${
-    isActive
-      ? 'bg-gray-800 text-white font-medium'
-      : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
+    active ? 'bg-gray-800 text-white font-medium' : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
   }`
 
-function NavGroup({ label, items }: { label: string; items: { to: string; label: string }[] }) {
-  const location = useLocation()
-  // /pentad 为独立子系统入口，其子路由(/pentad/records 等)也应激活并展开该分组
-  const active = items.some(
-    i => location.pathname === i.to || (i.to === '/pentad' && location.pathname.startsWith('/pentad/')),
-  )
-  const [open, setOpen] = useState(active)
-
-  useEffect(() => { if (active) setOpen(true) }, [active])
-
+function NavSection({ title, items }: { title: string; items: NavItem[] }) {
+  const { pathname } = useLocation()
   return (
-    <div>
-      <button
-        onClick={() => setOpen(o => !o)}
-        className={`flex w-full items-center justify-between px-3 py-2 rounded text-sm transition-colors ${
-          active ? 'text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800/50'
-        }`}
-      >
-        <span>{label}</span>
-        <svg
-          width="14" height="14" viewBox="0 0 20 20" fill="none"
-          stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-          strokeLinejoin="round"
-          className={`transition-transform ${open ? 'rotate-90' : ''}`}
-        >
-          <polyline points="7 4 13 10 7 16" />
-        </svg>
-      </button>
-      {open && (
-        <div className="space-y-1">
-          {items.map(item => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/monitor'}
-              className={({ isActive }) => `${linkClass({ isActive })} pl-8`}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </div>
-      )}
+    <div className="space-y-1">
+      <div className="px-3 pb-1 pt-2 text-[11px] font-medium tracking-wider text-gray-600">{title}</div>
+      {items.map(item => {
+        const active = isNavActive(pathname, item.match)
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            aria-current={active ? 'page' : undefined}
+            className={itemClass(active)}
+          >
+            {item.label}
+          </Link>
+        )
+      })}
     </div>
   )
 }
 
 function SidebarNav() {
   return (
-    <nav className="flex-1 px-3 py-4 space-y-1">
-      {TOP_NAV.map(item => (
-        <NavLink key={item.to} to={item.to} className={linkClass}>
-          {item.label}
-        </NavLink>
-      ))}
-      {NAV_GROUPS.map(group => (
-        <NavGroup key={group.label} label={group.label} items={group.items} />
-      ))}
+    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-3">
+      <NavSection title="策略" items={STRATEGY_NAV} />
+      <div className="border-t border-gray-800 pt-2">
+        <NavSection title="资料与工具" items={RESOURCE_NAV} />
+      </div>
     </nav>
   )
 }

@@ -6,7 +6,7 @@ import {
 } from '../../api/client'
 
 export function useValueWorkspace() {
-  const [tab, setTab] = useState<'pool' | 'backtest' | 'kline' | 'mabuy' | 'admin'>('pool')
+  const [tab, setTab] = useState<'pool' | 'backtest' | 'kline' | 'admin'>('pool')
   const [poolView, setPoolView] = useState<'preview' | 'active'>('preview')
   const [klineCodes, setKlineCodes] = useState<string[]>([])
   const [range, setRange] = useState<{ start?: string; end?: string }>({})
@@ -84,7 +84,7 @@ export function useValueWorkspace() {
 
 
 
-  // 标题与 tab 栏对所有分支复用(包括价值回归数据未就绪时仍可查看破线策略)
+  // 标题与 tab 栏对所有分支复用(包括价值回归数据未就绪时仍可切换查看各页)
   const sig = ov?.signals
   // 收盘信号 → 次一交易日开盘执行: 代码→信号映射(卡片高亮 + 顶部提醒条)
   const buyByCode = new Map((sig?.buys ?? []).map(b => [b.code, b]))
@@ -116,7 +116,6 @@ export function useValueWorkspace() {
           ['pool', `股票池 (${shownCards.length || ov?.pool_size || 0})`],
           ['backtest', '组合回测'],
           ['kline', `个股K线${klineCodes.length ? ` (${klineCodes.length})` : ''}`],
-          ['mabuy', '破线买入(实验)'],
           ['admin', '数据管理与定时'],
         ] as const
       ).map(([k, label]) => (
