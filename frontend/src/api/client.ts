@@ -1,7 +1,7 @@
 import type { SignalResponse, EtfHistoryResponse, EtfInfo, RealtimeStatus, StatsResponse, SentimentOverview, SentimentRefreshResult, EtfRefreshResult, CalendarDays, CalendarRefreshResult, ResonanceOverview, ResonanceDayDetail, TradesResponse, DataStatus, DataSettings, JobState, StartJobRequest, StartJobResponse, PortfolioBacktestResponse, RealtimeTurnoverResponse, ScheduledTaskInfo, SupplyOverview, EtfManageRow, EtfValidateResult, EtfAddResult, EtfDeleteResult } from './types'
 import { get, post, request } from './transport'
 
-import type { V10Request, V10Overview, V10Account, V10Plan, V10Bars } from './types'
+import type { V10Strategy, V10Request, V10Overview, V10Account, V10Plan, V10Bars } from './types'
 export * from './strategyClient'
 
 // ETF 因子链(交易所官方成交额)稳定数据起点: 展示范围对齐该日期, 避免无信号空白区
@@ -132,7 +132,8 @@ export function deleteEtf(code: string): Promise<EtfDeleteResult> {
   return request<EtfDeleteResult>(`/etfs/${code}`, { method: 'DELETE' }, 30_000)
 }
 
-export const fetchV10 = (signal: AbortSignal, leader: boolean) => get<V10Overview>('/v10/overview?leader=' + leader, 30_000, signal)
+export const fetchV10 = (signal: AbortSignal, strategy: V10Strategy) =>
+  get<V10Overview>('/v10/overview?' + (strategy === 'R32-I' ? 'candidate=true' : 'leader=' + (strategy === 'R22')), 30_000, signal)
 export const fetchV10Bars = (code: string, signal: AbortSignal) =>
   get<V10Bars>(`/v10/bars/${code}`, 30_000, signal)
 export const estimateV10 = (body: V10Account) => post<V10Plan>('/v10/estimate', body)

@@ -16,12 +16,16 @@ from portfolio.analysis.research.prices import continuous
 from portfolio.v10.analysis.explain import explain_order
 from portfolio.v10.analysis.leader import LABELS, VERSION, Leader
 from portfolio.v10.analysis.model import NAMES, PLAN, Replay
+from portfolio.v10.analysis.r32 import VERSION as CANDIDATE_VERSION
+from portfolio.v10.analysis.r32 import Candidate
 
 DAYS_PER_YEAR = 365.25
 PCT = 100
 
 
 def reason(r: Replay, c: str, d: str, side: str) -> str:
+    if isinstance(r, Candidate) and c in (BOND, SMALL, TECH) and (c, d) in r.reasons:
+        return r.reasons[c, d].replace("pp", "价格位置 ").replace("sp", "份额评分 ").replace("vr", "量比 ")
     if isinstance(r, Leader) and (c, d) in r.reasons and (c.endswith("+") or c == GOLD):
         return r.reasons[c, d]
     if c == INCOME:
@@ -136,9 +140,13 @@ def report(r: Replay) -> dict:
     dates, years = _series(r, pnl)
     orders = sorted([*b["trades"], *b["missed"]], key=lambda t: (t["date"], t["sequence"]))
     return {
-        "version": VERSION if isinstance(r, Leader) else PLAN.name,
+        "version": CANDIDATE_VERSION if isinstance(r, Candidate) else VERSION if isinstance(r, Leader) else PLAN.name,
         "initial": r.initial,
-        "names": LABELS if isinstance(r, Leader) else NAMES,
+        "names": {**LABELS, BOND: NAMES[BOND]}
+        if isinstance(r, Candidate)
+        else LABELS
+        if isinstance(r, Leader)
+        else NAMES,
         "summary": _summary(r, held),
         "daily": dates,
         "years": years,

@@ -8,6 +8,7 @@ from portfolio.analysis.focus.profiles import HALF_MONTH
 from portfolio.analysis.focus.refine import BUY, INCOME, SMALL, TECH, WEEK
 from portfolio.v10.analysis.leader import Leader
 from portfolio.v10.analysis.model import TERMS, Replay
+from portfolio.v10.analysis.r32 import Candidate
 from portfolio.v10.analysis.watch import observation
 
 
@@ -20,7 +21,9 @@ def _equity(r: Replay, c: str, d: str, buy: bool) -> str:
         "shares_delta_yi": "滞后份额变化（亿份）",
     }
     items = [f"{name} {row[k]:.4g}" for k, name in labels.items() if row.get(k) is not None]
-    if buy and isinstance(r, Leader):
+    if buy and isinstance(r, Candidate):
+        items.append("主仓上限 50%，再按波动率与信号强度缩减")
+    elif buy and isinstance(r, Leader):
         confirm = (
             "科创预热前独立交易"
             if d < r.tech_start
@@ -49,6 +52,8 @@ def signal_detail(r: Replay, c: str, d: str, side: str) -> str:
     seen = f"{d} 收盘 {close:.3f} 元。"
     if isinstance(r, Leader) and (c.endswith("+") or (c == GOLD and (c, d) in r.reasons)):
         return seen + r.reasons[c, d]
+    if c == BOND and isinstance(r, Candidate):
+        return seen + r.reasons[c, d]
     if c == BOND:
         return seen + "到达每 20 个交易日一次的检查日，本账户尚无国债持仓。首次建仓预算为 30%，持有后不按月补仓。"
     if c in (TECH, SMALL):
@@ -73,6 +78,12 @@ def sizing(r: Replay, c: str, d: str, quote: str, buy: bool) -> str:
     msg = f"{rule}预算占总资产 {budget:.2%}。"
     if attempt:
         msg += f"扣除资金限制后原预算 {attempt['budget']:,.2f} 元，目标 {attempt['target']:,} 份。"
+    if quote != d:
+        for v in r.book.get("releases", []):
+            if v["code"] == c and v["signal"] == d:
+                msg += (
+                    f"{v['settled']} 国债卖款补回预算 {v['credit']:,.2f} 元，原目标增加 {v['added']:,} 份，原期限不变。"
+                )
     price = "续单沿用原上限与本次保护价较低者" if quote != d else "按收盘价的 105% 向下取到厘"
     return msg + limit + price + "，预留费用后向下取整手。"
 

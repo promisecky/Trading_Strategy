@@ -44,6 +44,7 @@ class Replay:
     tech_start: str
     evidence: dict[tuple[str, str], dict]
     initial: int = TERMS.initial
+    observations: dict | None = None
 
 
 def _build_equities(packet: dict) -> tuple[Assets, dict, dict]:
@@ -54,10 +55,13 @@ def _build_equities(packet: dict) -> tuple[Assets, dict, dict]:
     assets = {}
     reasons = {}
     evidence = {}
+    observations = {}
     for c in CORE:
         bars = packet["bars"][c]
         rows = signal_rows(c, bars, index, LAG, None)
         annotated = _inject_percentile(rows, tp, mp)
+        if c in (SMALL, TECH):
+            observations[c] = annotated
         trades = None
         if c == SMALL:
             trades = run_zz_strategy(annotated, trade_start=FIRST)["trades"]
@@ -76,7 +80,11 @@ def _build_equities(packet: dict) -> tuple[Assets, dict, dict]:
         assets[c] = build_asset(c, bars, rows, trades)
     if min(assets[SMALL].features) != FIRST:
         raise ValueError("小盘预热日不符")
-    return assets, reasons, {"start": start, "raw": assets[TECH].events[NATIVE], "evidence": evidence}
+    return (
+        assets,
+        reasons,
+        {"start": start, "raw": assets[TECH].events[NATIVE], "evidence": evidence, "inputs": observations},
+    )
 
 
 def _funds(packet: dict) -> Assets:
@@ -107,4 +115,6 @@ def replay(packet: dict) -> Replay:
     assets = _capacity(assets)
     book = simulate(assets, dates, pool, TERMS, SESSIONS, economical=True)
     verify(book, assets, pool, TERMS, SESSIONS, economical=True)
-    return Replay(assets, pool, book, reasons, tech["raw"], dates, tech["start"], tech["evidence"])
+    return Replay(
+        assets, pool, book, reasons, tech["raw"], dates, tech["start"], tech["evidence"], observations=tech["inputs"]
+    )

@@ -13,10 +13,11 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mabuy import fetch as mf
+
 from _tmp_bottom_cross import CACHE, build_norm, detect_episodes
 from _tmp_bottom_v2 import load_extra, run2
 from base.config import ETFS
-from mabuy import fetch as mf
 
 PARTS = "/tmp/bottom_cross_parts"
 

@@ -28,17 +28,21 @@ class Account(BaseModel):
     units: dict[str, StrictInt]
 
 
-def _current(leader: bool = False) -> tuple:
+def _current(leader: bool = False, candidate: bool = False) -> tuple:
+    if candidate and leader:
+        raise HTTPException(422, "请只选一个组合版本")
     try:
+        if candidate:
+            return service.current(candidate=True)
         return service.current(leader)
     except (ValueError, ArithmeticError, KeyError, OSError, TypeError, IndexError) as e:
         raise HTTPException(503, "行情或回放校验失败，次日计划已停用") from e
 
 
 @router.get("/overview")
-def overview(response: Response, leader: bool = False) -> dict:
+def overview(response: Response, leader: bool = False, candidate: bool = False) -> dict:
     response.headers["Cache-Control"] = "no-store"
-    r, summary, clock = _current(True) if leader else _current()
+    r, summary, clock = _current(leader, candidate) if leader or candidate else _current()
     return {
         **summary,
         "update": portfolio_update.STATUS.copy(),
@@ -97,13 +101,16 @@ class Tracking(BaseModel):
     mode: Literal["simulation", "confirmed"]
     receipts: list[Fill]
     leader: bool = False
+    candidate: bool = False
 
 
 @router.post("/follow")
 def tracking(account: Tracking, response: Response) -> dict:
     """按本机保存的配置重算，未确认的成交绝不以模拟结果补齐。"""
     response.headers["Cache-Control"] = "no-store"
-    r, summary, clock = _current(True) if account.leader else _current()
+    r, summary, clock = (
+        _current(account.leader, account.candidate) if account.leader or account.candidate else _current()
+    )
     if r.book["dates"][-1] != account.asof:
         raise HTTPException(409, "行情日期已变更，请重读行情")
     if not 0 < account.budget <= MAX_CAPITAL:

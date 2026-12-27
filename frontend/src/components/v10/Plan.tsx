@@ -115,12 +115,12 @@ export default function Plan(props: V10Props & { unavailable: boolean }) {
     <div className="head v-row">
       <h2>{block ? '次日计划暂停' : plan.next + ' 开盘计划'}</h2>
       {!block && <span>请提前核对 · 北京时间 09:20 至 09:25 不可撤单</span>}
-      {!block && !props.data.mode && props.data.version !== "R22" && <div className="seg right">
+      {!block && !props.data.mode && props.data.version === "s10_plus_b30" && <div className="seg right">
         <button aria-pressed={!personal} onClick={() => toggle(false)}>模拟账户</button>
         <button aria-pressed={personal} onClick={() => toggle(true)}>我的持仓试算</button>
       </div>}
     </div>
-    {props.data.version === 'R22' && !props.data.mode && <p className="caption">下方为历史模拟账户。请新建跟投并核对回单来生成个人计划，追加资格取决于实际成交成本。</p>}
+    {props.data.version !== 's10_plus_b30' && !props.data.mode && <p className="caption">下方为历史模拟账户。请新建跟投并核对回单来生成个人计划，追加资格取决于实际成交成本。</p>}
     {plan.rows.length > 0 && !block && !!props.data.mode && <p className="caption">{props.data.mode === 'confirmed' ? '成交账 · 请按实际可用资金核对' : '同步模拟 · 仅用于对照，不代表真实仓位'}</p>}
     {block ? <p className="notice" role="alert">{block}。最近应有收盘日 {plan.expected ?? '未知'}，当前数据 {plan.asof}。可继续查看账本和历史记录。</p>
       : personal && !props.data.mode ? <Personal key={plan.asof} {...props} /> : <Tickets plan={plan} {...props} />}

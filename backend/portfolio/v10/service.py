@@ -23,6 +23,7 @@ from portfolio.v10.analysis.follow import follow
 from portfolio.v10.analysis.inputs import CHINA, INDEX, extend, window
 from portfolio.v10.analysis.leader import build
 from portfolio.v10.analysis.model import CORE, FROZEN, NAMES, Replay, replay
+from portfolio.v10.analysis.r32 import build_candidate
 from portfolio.v10.analysis.report import report
 
 BASE = Path(__file__).parent / "data" / "v10.json.gz"
@@ -70,23 +71,23 @@ def _load(end_date: str, calendar: tuple[str, ...]) -> tuple[Replay, dict]:
     return history, {**report(history), "observed": rows[-1]["seen"]}
 
 
-def _leader(r: Replay, extra: list[dict] | None = None) -> Replay:
-    template = build(r, peers.history(ROOT, r.calendar, extra))
+def _leader(r: Replay, extra: list[dict] | None = None, *, candidate: bool = False) -> Replay:
+    template = (build_candidate if candidate else build)(r, peers.history(ROOT, r.calendar, extra))
     return follow(template, r.calendar[0], r.initial)[0]
 
 
-@lru_cache(maxsize=1)
-def _new(end: str, days: tuple[str, ...]) -> tuple[Replay, dict]:
+@lru_cache(maxsize=4)
+def _new(end: str, days: tuple[str, ...], candidate: bool = False) -> tuple[Replay, dict]:
     base, summary = _load(end, days)
-    r = _leader(base)
+    r = _leader(base, candidate=candidate)
     return r, {**report(r), "observed": summary["observed"]}
 
 
-def current(leader: bool = False) -> tuple[Replay, dict, dict]:
+def current(leader: bool = False, *, candidate: bool = False) -> tuple[Replay, dict, dict]:
     with LOCK:
         days, clock, _ = _context()
         end = _rows()[-1]["date"]
-        r, report_data = (_new if leader else _load)(end, tuple(days))
+        r, report_data = _new(end, tuple(days), True) if candidate else (_new if leader else _load)(end, tuple(days))
         return r, report_data, clock
 
 
@@ -181,6 +182,7 @@ def _update() -> dict:
     _unchanged(old.book, candidate.book)
     extra = peers.collect(ROOT, candidate.calendar, BATCH)
     _unchanged(_new(last, tuple(days))[0].book, _leader(candidate, extra).book)
+    _unchanged(_new(last, tuple(days), True)[0].book, _leader(candidate, extra, candidate=True).book)
     with LOCK:
         peers.publish(ROOT / "peers", extra)
         peers.publish(ROOT, incoming)

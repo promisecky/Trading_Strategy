@@ -9,7 +9,8 @@ from math import ceil, floor, isclose
 from portfolio.analysis.focus.audit import TOL
 from portfolio.analysis.focus.book import GAP, MINIMUM, Setup
 from portfolio.analysis.focus.continuous.execution import Assets, Pool
-from portfolio.analysis.focus.profiles import LOT, Asset
+from portfolio.analysis.focus.continuous.verify_budget import _audit_credits, _quantity, _restore
+from portfolio.analysis.focus.profiles import Asset
 from portfolio.analysis.focus.refine import BUY, SELL
 
 
@@ -20,13 +21,6 @@ def _same(x: float, y: float) -> None:
 
 def _price(a: Asset, day: str, gap: float) -> float:
     return floor(a.bars[day]["check_close"] * gap * 1000 + TOL) / 1000
-
-
-def _quantity(amount: float, limit: float, setup: Setup) -> int:
-    n = floor((amount + TOL) / limit / LOT) * LOT
-    while n > 0 and limit * n + max(float(MINIMUM), n * limit * float(setup.fee)) > amount + TOL:
-        n -= LOT
-    return max(0, n)
 
 
 def _buy(t: dict, a: Asset, setup: Setup, sessions: int, prior: dict, targets: dict) -> None:
@@ -54,6 +48,7 @@ def _buy(t: dict, a: Asset, setup: Setup, sessions: int, prior: dict, targets: d
         if min(notionals) * float(setup.fee) + TOL < float(MINIMUM):
             raise ArithmeticError("续买未达最低佣金对应金额")
     prior["free"] -= cost + max(float(MINIMUM), cost * float(setup.fee))
+    _restore(t, a, ticket, prior, setup)
     ticket["remaining"] -= t["quantity"]
     ticket["cash"] -= t["quantity"] * t["price"] + t["fee"]
 
@@ -145,7 +140,10 @@ def _transactions(
         if "price" not in t:
             _miss(t, assets[t["code"]], prior, setup, qty)
             continue
-        cash += _verify_trade(t, assets[t["code"]], setup, prior, qty)
+        change = _verify_trade(t, assets[t["code"]], setup, prior, qty)
+        cash += change
+        if prior["release"] and t["code"] == prior["release"][0] and t["action"] == SELL:
+            prior["net"] += change
         _same(cash, t["cash"])
     return cash
 
@@ -159,6 +157,17 @@ def _calendar(result: dict) -> list[str]:
     return dates
 
 
+def _settle(assets: Assets, d: str, qty: dict, coupons: dict, cash: float) -> float:
+    for c, n in qty.items():
+        b = assets[c].bars.get(d, {})
+        qty[c] = ceil(n * b.get("split", 1) - 1e-9)
+        if b.get("dps"):
+            coupons[b["pay_date"]] += qty[c] * b["dps"]
+    for pay in [p for p in coupons if p < d]:
+        cash += coupons.pop(pay)
+    return cash
+
+
 def verify(
     result: dict,
     assets: Assets,
@@ -168,18 +177,23 @@ def verify(
     *,
     economical: bool = False,
     guarded: bool = False,
+    release: tuple[str, tuple[str, ...]] | None = None,
     gap: Decimal = GAP,
 ) -> int:
     dates = _calendar(result)
     index = {d: i for i, d in enumerate(dates)}
     by_day = _orders(result, index, setup)
     cash = float(setup.initial)
+    credits: list[tuple] = []
     balances: dict = {}
     qty: dict = {}
     marks: dict = {}
     coupons: dict[str, float] = defaultdict(float)
     for i, d in enumerate(dates):
         prior: dict = {
+            "release": release,
+            "credits": credits,
+            "net": 0.0,
             "old": set(qty),
             "gap": float(gap),
             "free": cash - (result["sweep"][i - 1]["principal"] if guarded and i else 0),
@@ -189,13 +203,7 @@ def verify(
             "sessions": sessions,
             "targets": balances,
         }
-        for c, n in qty.items():
-            b = assets[c].bars.get(d, {})
-            qty[c] = ceil(n * b.get("split", 1) - 1e-9)
-            if b.get("dps"):
-                coupons[b["pay_date"]] += qty[c] * b["dps"]
-        for pay in [p for p in coupons if p < d]:
-            cash += coupons.pop(pay)
+        cash = _settle(assets, d, qty, coupons, cash)
         cash = _transactions(by_day[d], assets, setup, prior, qty, index, cash)
         if "sweep" in result:
             row = result["sweep"][i]
@@ -206,4 +214,6 @@ def verify(
             if d in assets[c].bars:
                 marks[c] = assets[c].bars[d]["check_close"]
         _check_day(result["ledger"][i], cash, qty, marks, coupons, setup, result["nav"][i])
+    if release:
+        _audit_credits(result["releases"], credits)
     return len(dates)

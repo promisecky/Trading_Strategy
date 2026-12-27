@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { V10Overview } from '../api/types'
+import type { V10Overview, V10Strategy } from '../api/types'
 import { useFollowRefresh, useV10 } from '../hooks/useV10'
 import Accounts from '../components/v10/Accounts'
 import Positions from '../components/v10/Positions'
@@ -66,24 +66,26 @@ function BookView({ data, unavailable }: { data: V10Overview; unavailable: boole
 }
 
 export default function V10() {
-  const [leader, set] = useState(() => {
+  const [strategy, set] = useState<V10Strategy>(() => {
     try {
       const choice = localStorage.getItem('portfolio.strategy')
-      if (choice) return choice === 'R22'
-      return !JSON.parse(localStorage.getItem('portfolio.v10.accounts.1') || '{}').active
-    } catch { return false }
+      if (choice === 'R32-I' || choice === 'V10' || choice === 'R22') return choice
+      if (JSON.parse(localStorage.getItem('portfolio.v10.accounts.1') || '{}').active) return 'V10'
+      if (localStorage.getItem('portfolio.r22.accounts.1')) return 'R22'
+      return 'R32-I'
+    } catch { return 'V10' }
   })
-  function change(next: boolean) {
-    try { localStorage.setItem('portfolio.strategy', next ? 'R22' : 'V10') } catch { /* 仍可临时切换 */ }
+  function change(next: V10Strategy) {
+    try { localStorage.setItem('portfolio.strategy', next) } catch { /* 仍可临时切换 */ }
     set(next)
   }
-  return <Workspace key={String(leader)} leader={leader} change={change} />
+  return <Workspace key={strategy} strategy={strategy} change={change} />
 }
 
-function Workspace({ leader, change }: { leader: boolean; change: (next: boolean) => void }) {
-  const { query, refresh } = useV10(leader)
+function Workspace({ strategy, change }: { strategy: V10Strategy; change: (next: V10Strategy) => void }) {
+  const { query, refresh } = useV10(strategy)
   const market = query.data
-  const follow = useV10Follow(leader, market)
+  const follow = useV10Follow(strategy, market)
   const { selected, busy, save } = follow
   const [adding, setAdding] = useState(false)
   const data = selected ? follow.query.data : market
@@ -93,8 +95,9 @@ function Workspace({ leader, change }: { leader: boolean; change: (next: boolean
     <header className="v-row">
       <h1>ETF 组合</h1>
       <div className="seg">
-        <button disabled={busy || adding} aria-pressed={leader} onClick={() => change(true)}>双宽基＋黄金 · R22</button>
-        <button disabled={busy || adding} aria-pressed={!leader} onClick={() => change(false)}>五基金 · V10</button>
+        <button disabled={busy || adding} aria-pressed={strategy === 'R32-I'} onClick={() => change('R32-I')}>国债防守 · R32-I 候选</button>
+        <button disabled={busy || adding} aria-pressed={strategy === 'R22'} onClick={() => change('R22')}>双宽基＋黄金 · R22</button>
+        <button disabled={busy || adding} aria-pressed={strategy === 'V10'} onClick={() => change('V10')}>五基金 · V10</button>
       </div>
       {market && !selected && <span>模拟回测 {market.daily[0].date} — {market.plan.asof} · {num(market.daily.length, 0)} 个交易日</span>}
       <div className="v-row right">
@@ -106,7 +109,7 @@ function Workspace({ leader, change }: { leader: boolean; change: (next: boolean
     <div className="notes">
       <span>交易日自动更新 · 北京时间 08:50、16:50、19:50、21:50、23:50 · 服务启动补查</span>
       {market?.update?.at && <span className={market.update.failed ? 'warn' : ''}> 最近检查 {market.update.at.slice(5, 16).replace('T', ' ')} {market.update.message}</span>}
-      {leader && <p>R22 独立记账，旧账户请切换至 V10。主仓和追加仓分列，＋表示同一基金的追加批次，下单使用六位代码。请按实际成交分别核对。</p>}
+      {strategy !== 'V10' && <p>{strategy} 独立记账，已有账户请切回原版本。主仓和追加仓分列，＋表示同一基金的追加批次，下单使用六位代码。请按实际成交分别核对。</p>}
     </div>
     {query.isPending && <p className="notes">核验行情、回放组合交易中…</p>}
     {bad && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}

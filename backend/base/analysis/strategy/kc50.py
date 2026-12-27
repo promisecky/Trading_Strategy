@@ -9,6 +9,7 @@ S6 暴跌 -> S2 加速赶顶观察 -> S3 累计流出100亿 -> S4 尾随兜底(�
 
 from __future__ import annotations
 
+from base.analysis.strategy.kc50_position import TechPosition
 from base.analysis.strategy.metrics import calc_round_metrics
 
 KC50_CODE = "588000"
@@ -37,30 +38,6 @@ BEAR_RB_PP_HI = 30.0
 BEAR_RB_DIV_MIN = 18.0  # 距 ma250 浅回撤下限
 BEAR_RB_SD_MIN = 5.0  # 申购下限(12-22 5.3亿; 阴跌年 2~3亿接刀全拦)
 BEAR_RB_DD_MIN = 10.0  # 距250日高回撤下限
-STOP_LOSS_PCT = 5.0  # S1 硬止损(假底快速认错)
-EXTREME_CHG = 15.0  # S2 加速涨幅(924 9-30 +19.95%)
-EXTREME_VR = 4.0  # S2 加速量比(924 9-30 vr4.8)
-EXTREME_BREAK_PCT = 3.0  # S2 回落确认(924 10-09)
-OUTFLOW_SUM_MIN = 100.0  # S3 累计流出确认卖(85亿洗盘不卖, 110亿卖)
-OUTFLOW_SD_MIN = 15.0  # S3 大流出(亿), 2 次确认才卖
-TRAIL_PCT = 15.0  # S4 尾随(熊市; 三案例打架不可泛化)
-TRAIL_BULL_PCT = 18.0  # S4 尾随(牛市): 波段内回调(26-01~03 -16%)
-OUT_MIN = 10.0  # S-A 净赎回顶单日流出(亿)(4-27 -9.7洗盘拦; 2-26/4-04/8-22 真顶)
-OUT_SP_MAX = 15.0  # S-A 承接消失(份额概率)
-OUT_PP_MIN = 80.0  # S-A 高位
-OUT_PROFIT_MIN = 18.0  # S-A 浮盈门槛(8-12 15.9%洗盘拦; 2-26/4-04/8-22 19~36%真顶放行)
-TOUCH_DIV_MIN = -7.0  # S-B 触线 7% 内(22-08-05/11-04)
-TOUCH_PROFIT_MIN = 15.0  # S-B 浮盈门槛(23-01 浮盈<15% 穿越)
-TOUCH_CHG_MIN = 2.0  # S-B 放量上攻(6-13 缩量阴跌触线洗盘不卖)
-TOUCH_VR_MIN = 1.3
-LAG_PROFIT_MIN = 15.0  # S-D 浮盈门槛(24-03-20 +16.2%)
-LAG_DAYS = 2  # S-D 距前高 N 日不新高
-LAG_SP_MAX = 40.0  # S-D 承接弱(3-20 sp29; 6-13 sp56.7 洗盘拦)
-DIVG_PROFIT_MIN = 15.0  # S-E 浮盈门槛(26-01-22 +20%)
-DIVG_VR_MAX = 1.0  # S-E 缩量(8-15 chg1.4 被拦)
-DIVG_OUTFLOW_3D = 20.0  # S-E 前3日累计流出(亿)(1-22 25.7亿; 6-30 12亿不足)
-PANIC_SELL_CHG = 6.0  # S6 牛市暴跌离场: 单日跌>=6% 果断卖
-TRAIL_MIN_HOLD = 3  # 尾随最短持有
 
 
 def _ma(closes: list[float], window: int, idx: int) -> float | None:
@@ -84,20 +61,18 @@ def _buy_signal(
     ma60_slope: float | None,
     warmup_done: bool,
     div: float = 0.0,
+    panic: bool | None = None,
 ) -> tuple[str | None, str]:
     if not warmup_done:
         return None, ""
     row = rows[i]
     pp = row.get("price_position")
-    td = row.get("trade_direction")
     sp = row.get("share_prob")
-    vr = row.get("volume_ratio") or 0
     chg = row.get("change_pct") or 0
     sd_yi = row.get("shares_delta_yi") or 0
-    tp = row.get("_tp")
     if sd_yi <= 0:
         return None, ""
-    if chg <= -PANIC_CHG_MIN and pp is not None and pp <= PANIC_PP_MAX:
+    if (chg <= -PANIC_CHG_MIN if panic is None else panic) and pp is not None and pp <= PANIC_PP_MAX:
         return "BUY", f"恐慌底: 跌{chg:.1f}%+pp{pp:.0f}"
     if (
         not bull
@@ -119,6 +94,16 @@ def _buy_signal(
         and _dd_from_high(closes, i, 60) <= -BULL_DD60_MIN
     ):
         return "BUY", f"牛市回调底: 跌{chg:.1f}%+pp{pp:.0f}+sp{sp:.0f}"
+    return _recovery(rows, closes, i, bull, div, dd250, ma60_slope)
+
+
+def _recovery(
+    rows: list[dict], closes: list[float], i: int, bull: bool, div: float, dd250: float, ma60_slope: float | None
+) -> tuple[str | None, str]:
+    row = rows[i]
+    pp, td, sp = row.get("price_position"), row.get("trade_direction"), row.get("share_prob")
+    vr, chg = row.get("volume_ratio") or 0, row.get("change_pct") or 0
+    sd_yi, tp = row.get("shares_delta_yi") or 0, row.get("_tp")
     if (
         not bull
         and pp is not None
@@ -153,148 +138,49 @@ def _buy_signal(
     return None, ""
 
 
-def run_kc50_strategy(rows: list[dict]) -> dict:
-    n = len(rows)
-    if n < 30:
-        return {"code": KC50_CODE, "trades": [], "metrics": {}, "holding": False}
+LONG, MEDIUM, SLOPE, MIN_ROWS = 250, 60, 20, 30
+
+
+def evaluate_kc50(
+    rows: list[dict], panic_days: set[str] | None = None, permission: set[str] | None = None
+) -> tuple[dict, dict[str, str]]:
+    """独立记录每日观察，入场许可只作用于空仓，不改变已有持仓的退出判断。"""
     closes = [r.get("close_price") or 0.0 for r in rows]
-
+    observations: dict[str, str] = {}
     trades: list[dict] = []
-    position = 0.0
-    hold_days = 0
-    high_since_buy = 0.0
-    buy_price = 0.0
-    watch_extreme = False  # S2 观察模式(加速赶顶后等回落确认)
-    watch_peak = 0.0
-    outflow_sum = 0.0  # S3 持仓期累计流出(亿)
-
+    position: TechPosition | None = None
     for i, row in enumerate(rows):
         d = row["date"]
-        if d < TRADE_START:
+        if d < TRADE_START or len(rows) < MIN_ROWS:
             continue
         close = closes[i]
-        pp = row.get("price_position")
-        td = row.get("trade_direction")
-        sp = row.get("share_prob")
-        vr = row.get("volume_ratio") or 0
-        chg = row.get("change_pct") or 0
-        sd_yi = row.get("shares_delta_yi") or 0
+        ma = _ma(closes, LONG, i)
+        prior = _ma(closes, LONG, max(0, i - SLOPE))
+        medium = _ma(closes, MEDIUM, i)
+        old = _ma(closes, MEDIUM, max(0, i - SLOPE))
+        slope = (medium / old - 1) * 100 if medium and old else None
+        bull = ma is not None and prior is not None and ma > prior
+        div = (close / ma - 1) * 100 if ma else 0.0
+        panic = d in panic_days if panic_days is not None else None
+        op, reason = _buy_signal(
+            rows, closes, i, bull, _dd_from_high(closes, i, LONG), slope, prior is not None, div, panic
+        )
+        if op == "BUY":
+            observations[d] = reason
+        if position:
+            reason = position.exit(rows, closes, i, bull, div, op == "BUY")
+            if not reason:
+                continue
+            op = "SELL"
+            position = None
+        elif op == "BUY" and (permission is None or d in permission):
+            position = TechPosition(close, close)
+        else:
+            continue
+        trades.append({"date": d, "action": op, "price": close, "reason": reason})
+    metrics = calc_round_metrics(trades, closes[-1], float(position is not None)) if len(rows) >= MIN_ROWS else {}
+    return {"code": KC50_CODE, "trades": trades, "metrics": metrics, "holding": position is not None}, observations
 
-        m250 = _ma(closes, 250, i)
-        m250_prev = _ma(closes, 250, max(0, i - 20))
-        m60 = _ma(closes, 60, i)
-        m60_prev = _ma(closes, 60, max(0, i - 20))
-        ma60_slope = (m60 / m60_prev - 1) * 100 if m60 and m60_prev else None
-        warmup_done = m250_prev is not None  # 牛熊斜率数据预热完成(250+20 交易日)
-        bull = m250 is not None and m250_prev is not None and m250 > m250_prev
-        div = (close / m250 - 1) * 100 if m250 else 0.0
-        dd250 = _dd_from_high(closes, i, 250)
 
-        action = None
-        reason = ""
-
-        buy_candidate, buy_reason = _buy_signal(rows, closes, i, bull, dd250, ma60_slope, warmup_done, div)
-
-        if position == 1:
-            hold_days += 1
-            high_since_buy = max(high_since_buy, close)
-            ret_pct = (close / buy_price - 1) * 100 if buy_price else 0.0
-            trail_sell = False
-            if (
-                action is None
-                and sd_yi <= -OUT_MIN
-                and sp is not None
-                and sp <= OUT_SP_MAX
-                and pp is not None
-                and pp >= OUT_PP_MIN
-                and ret_pct >= OUT_PROFIT_MIN
-                and i >= 2
-                and (rows[i - 1].get("shares_delta_yi") or 0) <= -0.5
-                and (rows[i - 2].get("shares_delta_yi") or 0) <= -0.5
-            ):
-                action, reason = "SELL", f"净赎回顶: 流出{sd_yi:.0f}亿+sp{sp:.0f}"
-            if (
-                action is None
-                and not bull
-                and div >= TOUCH_DIV_MIN
-                and ret_pct >= TOUCH_PROFIT_MIN
-                and chg >= TOUCH_CHG_MIN
-                and vr >= TOUCH_VR_MIN
-                and chg < EXTREME_CHG
-                and vr < EXTREME_VR
-            ):
-                action, reason = "SELL", f"反弹触线: 距线{div:+.1f}%+浮盈{ret_pct:.0f}%"
-            if (
-                action is None
-                and not bull
-                and ret_pct >= LAG_PROFIT_MIN
-                and sp is not None
-                and sp <= LAG_SP_MAX
-                and hold_days > LAG_DAYS
-                and close < high_since_buy
-                and vr < 1.0
-                and div >= -13.0
-            ):
-                recent_high = max(closes[max(0, i - LAG_DAYS) : i]) if i >= LAG_DAYS else close
-                if close < recent_high:
-                    action, reason = "SELL", f"温和滞涨顶: 浮盈{ret_pct:.0f}%+缩量"
-            if (
-                action is None
-                and ret_pct >= DIVG_PROFIT_MIN
-                and close >= high_since_buy
-                and vr < DIVG_VR_MAX
-                and chg <= 1.0
-                and i >= 3
-                and sum((rows[j].get("shares_delta_yi") or 0) for j in range(i - 2, i + 1)) <= -DIVG_OUTFLOW_3D
-            ):
-                action, reason = "SELL", f"缩量新高背离: 浮盈{ret_pct:.0f}%+前3日流出"
-            if action is None and ret_pct <= -STOP_LOSS_PCT:
-                action, reason = "SELL", f"接刀止损(收盘{ret_pct:.1f}%)"
-            elif bull and chg <= -PANIC_SELL_CHG:
-                action, reason = "SELL", f"牛市暴跌离场: 跌{chg:.1f}%"
-            elif chg >= EXTREME_CHG or vr >= EXTREME_VR:
-                watch_extreme = True
-                watch_peak = max(watch_peak, close)
-            elif watch_extreme:
-                watch_peak = max(watch_peak, close)
-                if close <= watch_peak * (1 - EXTREME_BREAK_PCT / 100):
-                    action, reason = "SELL", f"加速赶顶回落确认: 峰{watch_peak:.3f}+收盘{close:.3f}"
-            if action is None and td == "DISTRIBUTE" and sd_yi <= -OUTFLOW_SD_MIN:
-                outflow_sum += -sd_yi
-                if outflow_sum >= OUTFLOW_SUM_MIN:
-                    action, reason = "SELL", f"顶部大流出: 累计{outflow_sum:.0f}亿+pp{pp:.0f}"
-            if action is None and hold_days >= TRAIL_MIN_HOLD:
-                trail_pct = TRAIL_BULL_PCT if bull else TRAIL_PCT
-                if close <= high_since_buy * (1 - trail_pct / 100):
-                    action, reason = "SELL", f"尾随止盈(回撤{trail_pct:.0f}%)"
-                    trail_sell = True
-            if action == "SELL" and trail_sell and buy_candidate == "BUY":
-                action, reason = None, ""
-                hold_days = 0
-                high_since_buy = close
-                buy_price = close
-                outflow_sum = 0.0
-                watch_extreme = False
-                watch_peak = 0.0
-            if action == "SELL":
-                position = 0.0
-                buy_candidate, buy_reason = None, ""  # 卖出当根K线不得买回(反棘轮, 详见 docstring)
-                watch_extreme = False
-                trades.append({"date": d, "action": "SELL", "price": close, "reason": reason})
-                action, reason = None, ""
-
-        if position == 0 and buy_candidate == "BUY":
-            action, reason = buy_candidate, buy_reason
-
-        if action == "BUY":
-            position = 1.0
-            hold_days = 0
-            high_since_buy = close
-            buy_price = close
-            watch_extreme = False
-            watch_peak = 0.0
-            outflow_sum = 0.0
-            trades.append({"date": d, "action": "BUY", "price": close, "reason": reason})
-
-    metrics = calc_round_metrics(trades, closes[-1] if closes else 0.0, position)
-    return {"code": KC50_CODE, "trades": trades, "metrics": metrics, "holding": position > 0}
+def run_kc50_strategy(rows: list[dict]) -> dict:
+    return evaluate_kc50(rows)[0]

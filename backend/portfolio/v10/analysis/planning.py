@@ -14,6 +14,7 @@ from portfolio.analysis.focus.refine import BUY, SELL
 from portfolio.v10.analysis.explain import signal_detail, sizing
 from portfolio.v10.analysis.inputs import ANNOUNCED
 from portfolio.v10.analysis.model import MAX_TICKET, NAMES, SESSIONS, TERMS, Replay
+from portfolio.v10.analysis.r32 import Candidate
 from portfolio.v10.analysis.report import reason
 from portfolio.v10.analysis.watch import observation
 
@@ -45,6 +46,9 @@ def _row(r: Replay, c: str, account: dict, order: dict | None, personal: bool) -
     n = account["units"].get(c, 0)
     px = a.bars[d]["close"]
     f = a.features[d]
+    weight = a.features[order["origin"]].weight if order and order["side"] == BUY else f.weight
+    if isinstance(r, Candidate) and c == BOND and not (order and order["side"] == BUY):
+        weight = 0.0
     side = order["side"] if order else ("HOLD" if n else "WAIT")
     q = min(order["units"], MAX_TICKET) if order else 0
     limit = Decimal(str(order["limit"])) if side == BUY and order else None
@@ -69,7 +73,7 @@ def _row(r: Replay, c: str, account: dict, order: dict | None, personal: bool) -
         "price": float(limit) if limit else None,
         "origin": order["origin"] if order else None,
         "reserve": float(cost),
-        "budget": PERCENT * f.weight / TERMS.slots if not c.endswith("+") or order else 0.0,
+        "budget": PERCENT * weight / TERMS.slots if not c.endswith("+") or order else 0.0,
         "capacity": f.capacity,
         "current": PERCENT * n * px / account["value"],
         "target": PERCENT * target * px / account["value"],
@@ -87,6 +91,8 @@ def _idle(r: Replay, c: str, n: int, d: str) -> str:
         return "存在买点，可用现金或容量不足一手"
     if signal == SELL and n:
         return "有卖出信号，请核对可卖数量和成交容量"
+    if isinstance(r, Candidate) and c == BOND:
+        return "等待宽基主仓许可，触发后卖出" if n else "未触发新的国债防守委托"
     if c in (GOLD, BOND):
         return "维持原仓，等待定期检查" if n else "未触发新的定期买单"
     return "未触发退出" if n else "无新入场信号"

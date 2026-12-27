@@ -37,7 +37,9 @@ class Leader(Replay):
     raw_small: dict | None = None
 
 
-def _equity(c: str, rows: list[dict], events: dict, score: dict, why: dict) -> tuple[Asset, Asset]:
+def _equity(
+    c: str, rows: list[dict], events: dict, score: dict, why: dict, factors: dict | None = None
+) -> tuple[Asset, Asset]:
     seq = continuous(rows)
     p = [v["close"] for v in seq]
     ret = [y / x - 1 for x, y in zip(p, p[1:])]
@@ -50,7 +52,8 @@ def _equity(c: str, rows: list[dict], events: dict, score: dict, why: dict) -> t
         d = seq[i]["date"]
         f = feature(seq, ret, i)
         f = replace(f, capacity=min(MAX_TICKET, f.capacity))
-        main[d] = replace(f, weight=HALF * TERMS.slots * f.weight)
+        scale = (factors or {}).get(d, 1.0)
+        main[d] = replace(f, weight=HALF * TERMS.slots * f.weight * scale)
         w = CAP * TERMS.slots
         if events.get(d) == BUY:
             start = i
@@ -70,7 +73,7 @@ def _equity(c: str, rows: list[dict], events: dict, score: dict, why: dict) -> t
             orders[d] = BUY
             live, armed = True, False
             q = HALF * (score[seq[start]["date"]] + score[d])
-            w *= HALF + q
+            w *= (HALF + q) * (factors or {}).get(seq[start]["date"], 1.0)
             why[c + "+", d] = f"超过入场信号收盘及前5日最高收盘，平均评分 {q:.3f}，主仓已成交并盈利才可追加"
         adds[d] = replace(f, weight=w, strength=LATE)
     bars = {v["date"]: v for v in rows}

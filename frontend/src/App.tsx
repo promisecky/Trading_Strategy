@@ -44,7 +44,7 @@ export default function App() {
             <Route path="/portfolio" element={<PortfolioBacktest />} />
           </Route>
 
-          {/* 策略 2-5: 四标的 / 价值回归 / ETF 组合(R22 / V10) / 网格 */}
+          {/* 策略 2-5: 四标的 / 价值回归 / ETF 组合(R32-I / R22 / V10) / 网格 */}
           <Route path="/quad" element={<Quad />} />
           <Route path="/value" element={<Value />} />
           <Route path="/v10" element={<V10 />} />

@@ -10,11 +10,14 @@ from decimal import Decimal
 from portfolio.analysis.focus.book import ZERO, Book
 from portfolio.analysis.focus.continuous.execution import State, Ticket, _fill, _queue, _update
 from portfolio.analysis.focus.continuous.verify import verify
+from portfolio.analysis.focus.domestic.history import BOND
 from portfolio.analysis.focus.engine import _mark
 from portfolio.analysis.focus.profiles import LOT
 from portfolio.analysis.focus.refine import BUY
-from portfolio.v10.analysis.leader import independent, prepare
+from portfolio.v10.analysis.credit import extend_budget
+from portfolio.v10.analysis.leader import PAIR, independent, prepare
 from portfolio.v10.analysis.model import SESSIONS, TERMS, Replay
+from portfolio.v10.analysis.r32 import Candidate
 from portfolio.v10.analysis.report import reason
 
 
@@ -89,12 +92,36 @@ def _apply(state: State, t: Ticket, x: Receipt, meta: dict, free: Decimal) -> De
     return free
 
 
+def _fill_day(
+    state: State,
+    r: Replay,
+    day: str,
+    pending: list[Ticket],
+    orders: list[dict],
+    receipts: list[Receipt] | None,
+    cursor: int,
+) -> int:
+    free = state.book.cash
+    state.book.settle(r.assets, day)
+    for j, t in enumerate(pending):
+        if receipts is None:
+            _fill(state, t, r.assets[t.code], day, r.pool[t.code], j)
+            continue
+        if cursor >= len(receipts):
+            raise ValueError("请完整核对当天全部委托")
+        meta = {**orders[j], "signal": t.origin, "action": t.side, "rule": r.pool[t.code], "sequence": j}
+        free = _apply(state, t, receipts[cursor], meta, free)
+        cursor += 1
+    return cursor
+
+
 def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tuple[dict, list[dict]]:
     state = State(Book(Decimal(r.initial)), replace(TERMS, initial=r.initial), SESSIONS, economical=True)
     book = state.book
     pending: list[Ticket] = []
     awaiting: list[dict] = []
     ledger = []
+    credits: list[dict] = []
     cursor = 0
     released: set[str] = set()
     for i, day in enumerate(days):
@@ -102,17 +129,10 @@ def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tup
         if orders and receipts is not None and cursor == len(receipts):
             awaiting = orders
             break
-        free = book.cash
-        book.settle(r.assets, day)
-        for j, t in enumerate(pending):
-            if receipts is None:
-                _fill(state, t, r.assets[t.code], day, r.pool[t.code], j)
-                continue
-            if cursor >= len(receipts):
-                raise ValueError("请完整核对当天全部委托")
-            meta = {**orders[j], "signal": t.origin, "action": t.side, "rule": r.pool[t.code], "sequence": j}
-            free = _apply(state, t, receipts[cursor], meta, free)
-            cursor += 1
+        prior, first = book.value(), len(book.trades)
+        cursor = _fill_day(state, r, day, pending, orders, receipts, cursor)
+        if isinstance(r, Candidate):
+            extend_budget(state, r, pending, book.trades[first:], prior, i, credits)
         ledger.append(_mark(book, r.assets, day))
         prepare(r, state, day, released)
         pending = _queue(state, r.assets, r.pool, day, i)
@@ -125,6 +145,7 @@ def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tup
     if receipts is not None and cursor != len(receipts):
         raise ValueError("存在重复、未到期或无对应委托的回单")
     return {
+        **({"releases": credits} if isinstance(r, Candidate) else {}),
         "dates": days[: len(ledger)],
         "ledger": ledger,
         "nav": [row["value"] / r.initial for row in ledger],
@@ -144,7 +165,15 @@ def follow(r: Replay, start_date: str, budget: int, receipts: list[Receipt] | No
     b, awaiting = _recorded(r, days, receipts)
     setup = replace(TERMS, initial=budget)
     if receipts is None:
-        verify(b, r.assets, r.pool, setup, SESSIONS, economical=True)
+        verify(
+            b,
+            r.assets,
+            r.pool,
+            setup,
+            SESSIONS,
+            economical=True,
+            release=(BOND, tuple(PAIR)) if isinstance(r, Candidate) else None,
+        )
         return replace(r, book=b), []
     # 暂停时只分析已确认区间，避免将后续波段、十日回撤算到更早的账户中。
     end = b["dates"][-1]

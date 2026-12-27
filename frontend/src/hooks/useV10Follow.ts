@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchV10Follow } from '../api/client'
-import type { V10Overview, V10Profile, V10Shelf } from '../api/types'
+import type { V10Overview, V10Profile, V10Shelf, V10Strategy } from '../api/types'
 
-const accountKey = (leader: boolean) => leader ? 'portfolio.r22.accounts.1' : 'portfolio.v10.accounts.1'
+const accountKey = (strategy: V10Strategy) => strategy === 'R32-I' ? 'portfolio.r32i.accounts.1'
+  : strategy === 'R22' ? 'portfolio.r22.accounts.1' : 'portfolio.v10.accounts.1'
 const empty: V10Shelf = { active: '', accounts: [] }
 
 function read(storage: string) {
@@ -21,16 +22,22 @@ function read(storage: string) {
 }
 
 function body(p: V10Profile, market: V10Overview) {
-  return { leader: market.version === 'R22', budget: p.budget, start_date: p.start_date, mode: p.mode, asof: market.plan.asof,
+  return { candidate: market.version === 'R32-I', leader: market.version === 'R22', budget: p.budget, start_date: p.start_date, mode: p.mode, asof: market.plan.asof,
     receipts: p.mode === 'confirmed' ? p.receipts : [] }
+}
+
+async function replay(p: V10Profile, market: V10Overview) {
+  const result = await fetchV10Follow(body(p, market))
+  if (result.version !== market.version) throw new Error('回单与策略版本不符，暂停跟投')
+  return result
 }
 
 function key(p?: V10Profile, m?: V10Overview) {
   return ['v10', 'follow', m?.version, p?.id, p?.revision, p?.mode, m?.plan.asof, m?.plan.blocked, m?.plan.next]
 }
 
-export function useV10Follow(leader: boolean, market?: V10Overview) {
-  const storage = accountKey(leader)
+export function useV10Follow(strategy: V10Strategy, market?: V10Overview) {
+  const storage = accountKey(strategy)
   const [stored, set] = useState(() => read(storage))
   const [failure, fail] = useState('')
   const { shelf } = stored
@@ -48,7 +55,7 @@ export function useV10Follow(leader: boolean, market?: V10Overview) {
   }, [storage])
   const query = useQuery({
     queryKey: key(selected, market),
-    queryFn: () => fetchV10Follow(body(selected!, market!)),
+    queryFn: () => replay(selected!, market!),
     enabled: !!selected && !!market, gcTime: 0, retry: 1, refetchOnWindowFocus: 'always',
   })
   function commit(next: V10Shelf) {
@@ -67,7 +74,7 @@ export function useV10Follow(leader: boolean, market?: V10Overview) {
   const update = useMutation({
     mutationFn: async (profile: V10Profile) => {
       if (!market) throw new Error('行情尚未到齐')
-      const result = await fetchV10Follow(body(profile, market))
+      const result = await replay(profile, market)
       const list = shelf.accounts.filter(a => a.id !== profile.id)
       commit({ active: profile.id, accounts: [profile, ...list] })
       client.setQueryData(key(profile, market), result)
@@ -81,7 +88,7 @@ export function useV10Follow(leader: boolean, market?: V10Overview) {
     } catch (e) { fail((e as Error).message) }
   }
   async function save(profile: V10Profile) {
-    await update.mutateAsync({ ...profile, leader, revision: profile.revision + 1 })
+    await update.mutateAsync({ ...profile, candidate: strategy === 'R32-I', leader: strategy === 'R22', revision: profile.revision + 1 })
   }
   return { shelf, selected, choose, save, busy: update.isPending, query,
     error: stored.error || failure || update.error?.message || query.error?.message }
