@@ -209,6 +209,7 @@ export default function RebalanceCard({
   strategy,
   loading,
   error,
+  positionAmount,
   titlePrefix = '',
   strategyTag,
 }: {
@@ -216,6 +217,8 @@ export default function RebalanceCard({
   strategy?: TodayStrategySection;
   loading?: boolean;
   error?: unknown;
+  /** 仓位总金额；为空时不展示金额/整手测算列。 */
+  positionAmount?: number | null;
   /** 卡片标题前缀，如“纯进攻 · ”；默认空字符串。 */
   titlePrefix?: string;
   /** 标题旁策略标签（如“强制牛市”），用于区分伴生策略。 */
@@ -307,6 +310,7 @@ export default function RebalanceCard({
               contributionSum={data.contribution_sum}
               dayReturn={data.day_return}
               turnover={data.turnover}
+              positionAmount={positionAmount}
             />
           ) : (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本次未产生换仓交易" />

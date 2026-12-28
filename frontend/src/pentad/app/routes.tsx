@@ -26,8 +26,15 @@ export const DEFAULT_DICTIONARY_PATH = CALENDAR_PATH;
 export const TODAY_PATH = `${PENTAD_BASE}/dictionary/today`;
 export const FOLLOW_PATH = `${PENTAD_BASE}/follow`;
 export const RECORDS_PATH = `${PENTAD_BASE}/records`;
+export const FLOWS_PATH = `${PENTAD_BASE}/flows`;
 export const DATA_LIBRARY_PATH = `${PENTAD_BASE}/dictionary/data`;
 export const OPS_PATH = `${PENTAD_BASE}/ops/pipeline`;
+
+/** 移动壳页面(仍位于 /pentad 前缀下)。 */
+export const MOBILE_TODAY_PATH = `${PENTAD_BASE}/m/today`;
+export const MOBILE_RANKINGS_PATH = `${PENTAD_BASE}/m/rankings`;
+export const MOBILE_RECORDS_PATH = `${PENTAD_BASE}/m/records`;
+export const MOBILE_MY_PATH = `${PENTAD_BASE}/m/my`;
 
 /** 旧版按金融主题拆分的地址；统一重定向到数据字典的冷库子页。 */
 export const LEGACY_DATA_TABS: Record<string, DataDataset> = {

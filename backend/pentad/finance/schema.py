@@ -185,6 +185,18 @@ CREATE TABLE IF NOT EXISTS ranking_detail_daily (
     payload BLOB NOT NULL,
     PRIMARY KEY (strategy, signal_date)
 );
+CREATE TABLE IF NOT EXISTS etf_flow_daily (
+    date TEXT NOT NULL,
+    code TEXT NOT NULL,
+    name TEXT,
+    category TEXT,
+    delta_shares_yi REAL NOT NULL,
+    price REAL,
+    amt_yi REAL NOT NULL,
+    split_adj INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (date, code)
+);
+CREATE INDEX IF NOT EXISTS idx_etf_flow_date ON etf_flow_daily (date);
 """
 
 

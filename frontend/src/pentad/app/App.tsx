@@ -3,11 +3,14 @@ import { Button, Layout, Tooltip, Typography } from 'antd';
 import { lazy, Suspense } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import HeaderNav from '@pentad/app/layout/HeaderNav';
+import MobileShell from '@pentad/app/MobileShell';
+import { useIsMobile } from '@pentad/app/useIsMobile';
 import { useTheme } from '@pentad/theme/themeContext';
 import {
   DATA_LIBRARY_PATH,
   DEFAULT_DICTIONARY_PATH,
   DOCS_PATH,
+  FLOWS_PATH,
   HOME_PATH,
   FOLLOW_PATH,
   LEGACY_DATA_TABS,
@@ -28,6 +31,7 @@ const TodayPage = lazy(() => import('@pentad/features/today/TodayPage'));
 const RecordsPage = lazy(() => import('@pentad/features/records/RecordsPage'));
 const EtfDetail = lazy(() => import('@pentad/features/etfs/EtfDetailPage'));
 const PipelinePage = lazy(() => import('@pentad/features/ops/PipelinePage'));
+const SharesFlowPage = lazy(() => import('@pentad/features/flows/SharesFlowPage'));
 
 const { Header, Content } = Layout;
 const { Text } = Typography;
@@ -50,6 +54,8 @@ function ThemeToggle() {
 }
 
 export default function App() {
+  const { isMobile, narrow, setPref } = useIsMobile();
+  if (isMobile) return <MobileShell />;
   return (
     <Layout style={{ minHeight: 'calc(100vh - 64px)' }}>
       <Header
@@ -60,6 +66,15 @@ export default function App() {
           <Text strong style={{ fontSize: 18, color: "#fff" }}>Pentad</Text>
         </Link>
         <HeaderNav />
+        {narrow ? (
+          <Button
+            size="small"
+            style={{ marginLeft: 'auto', flex: 'none' }}
+            onClick={() => { setPref('auto'); window.location.reload(); }}
+          >
+            移动版
+          </Button>
+        ) : null}
         <ThemeToggle />
       </Header>
       <Content style={{ padding: 16 }}>
@@ -75,6 +90,7 @@ export default function App() {
             <Route path="/dictionary/data/:dataset" element={<DataLibraryRoute />} />
             <Route path="/dictionary/:tab" element={<DataDictionaryRoute />} />
             <Route path="/etf/:code" element={<EtfDetail />} />
+            <Route path={pentadLocalPath(FLOWS_PATH)} element={<SharesFlowPage />} />
             <Route path={pentadLocalPath(OPS_PATH)} element={<PipelinePage />} />
             <Route path={pentadLocalPath(DOCS_PATH)} element={<DocsPage />} />
             <Route path={`${pentadLocalPath(DOCS_PATH)}/:slug`} element={<DocsPage />} />

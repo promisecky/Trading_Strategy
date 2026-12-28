@@ -7,6 +7,8 @@ export function useTodayOverview() {
     queryKey: ['today', 'overview'],
     queryFn: fetchTodayOverview,
     refetchInterval: 60_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
     staleTime: 30_000,
   });
 }
@@ -17,6 +19,8 @@ export function useTodayContext() {
     queryKey: ['today', 'context'],
     queryFn: fetchTodayContext,
     refetchInterval: 60_000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
     staleTime: 30_000,
   });
 }

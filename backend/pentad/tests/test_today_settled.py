@@ -612,24 +612,28 @@ def test_today_overview_and_context_shapes() -> None:
         "official",
         "rebalance",
         "pure_attack",
+        "pure_defense",
+        "attack_cash",
     }
     assert overview["official"]["data"]["date"] == day
     assert overview["strategy"]["mode"] == "official"
     assert overview["strategy"]["preview"] is None
     assert "is_rebalance_day" not in overview["rebalance"]
     assert "server_now" not in overview["rebalance"]
-    assert set(overview["pure_attack"]) == {"strategy", "official", "rebalance"}
-    assert overview["pure_attack"]["strategy"]["mode"] == "official"
-    assert set(overview["pure_attack"]["official"]) == {"source", "as_of", "data"}
-    assert "is_rebalance_day" not in overview["pure_attack"]["rebalance"]
+    for peer in ("pure_attack", "pure_defense", "attack_cash"):
+        assert set(overview[peer]) == {"strategy", "official", "rebalance"}
+        assert overview[peer]["strategy"]["mode"] == "official"
+        assert set(overview[peer]["official"]) == {"source", "as_of", "data"}
+        assert "is_rebalance_day" not in overview[peer]["rebalance"]
 
     context = today_overview.context(now=moment)
-    assert set(context) == {"rankings", "segment", "pure_attack"}
+    assert set(context) == {"rankings", "segment", "pure_attack", "pure_defense", "attack_cash"}
     assert "is_rebalance_day" not in context["rankings"]
     assert context["segment"]["latest_day_was_rebalance"] is True
     assert "is_rebalance_day" not in context["segment"]
-    assert set(context["pure_attack"]) == {"segment"}
-    assert "mode" in context["pure_attack"]["segment"]
+    for peer in ("pure_attack", "pure_defense", "attack_cash"):
+        assert set(context[peer]) == {"segment"}
+        assert "mode" in context[peer]["segment"]
 
 
 def test_records_overview_returns_nav_and_hs300_series() -> None:

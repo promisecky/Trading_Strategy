@@ -74,10 +74,6 @@ interface Props<T extends RankingRowBase> {
   emptyText?: string;
 }
 
-function shortName(name?: string | null, max = 10): string {
-  if (!name) return '';
-  return name.length > max ? `${name.slice(0, max)}…` : name;
-}
 
 function comparePct<T extends RankingRowBase>(a: T, b: T): number {
   if (a.pct == null && b.pct == null) return 0;
@@ -109,7 +105,7 @@ function HeldChips({ items, empty, onSearch }: { items: RankingHeldChip[]; empty
                 if (item.searchable !== false) onSearch(item.code);
               }}
             >
-              {item.code} {shortName(item.name)} {rank ?? '—'}
+              {item.code} {item.name || ''} {rank ?? '—'}
               {item.weight != null ? ` · ${Math.round(item.weight * 100)}%` : ''}
             </Tag>
           </Tooltip>
@@ -229,10 +225,9 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
     {
       title: '名称',
       dataIndex: 'name',
-      width: 126,
-      ellipsis: true,
+      width: 150,
       render: (name: string | null | undefined, row: T) => (
-        <span title={name ?? row.code}>{name ?? row.code}</span>
+        <span style={{ whiteSpace: 'normal', wordBreak: 'break-all', lineHeight: 1.35 }}>{name ?? row.code}</span>
       ),
     },
     {
@@ -337,9 +332,7 @@ export default function StrategyRankingCard<T extends RankingRowBase>({
         <div style={{ lineHeight: 1.35, minWidth: 0 }}>
           <Space size={4} wrap>
             <Typography.Text strong>{row.code}</Typography.Text>
-            <Typography.Text ellipsis style={{ maxWidth: 92 }}>
-              {shortName(row.name, 12)}
-            </Typography.Text>
+            <Typography.Text>{row.name || ''}</Typography.Text>
             {renderStatus?.(row)}
           </Space>
           {segmentLabel && row.segmentPct != null ? (

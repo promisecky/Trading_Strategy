@@ -13,7 +13,7 @@ from pentad.application.queries.today.common import _now, _today
 from pentad.application.queries.today.status import status
 from pentad.core.db import get_conn
 from pentad.finance.allweather.api import get_api as get_allweather_api
-from pentad.finance.allweather.data.store import PURE_ATTACK
+from pentad.finance.allweather.data.store import ATTACK_CASH, PURE_ATTACK, PURE_DEFENSE
 from pentad.finance.calendar.api import get_api as get_calendar_api
 from pentad.finance.today.data import repo as today_repo
 
@@ -145,4 +145,32 @@ def pure_attack_strategy(now: datetime | None = None) -> dict[str, Any]:
         now,
         strategy=PURE_ATTACK,
         preview_kind=today_repo.PURE_ATTACK_PREVIEW_KIND,
+    )
+
+
+def pure_defense_official(now: datetime | None = None) -> dict[str, Any]:
+    """最新已落库纯防守正式记录 section；供今日页纯防守持仓与正式回退共用。"""
+    return _official_section(now, PURE_DEFENSE)
+
+
+def pure_defense_strategy(now: datetime | None = None) -> dict[str, Any]:
+    """今日纯防守策略视图；盘中只读 pure_defense_preview 快照，否则回退正式记录。"""
+    return _strategy_section(
+        now,
+        strategy=PURE_DEFENSE,
+        preview_kind=today_repo.PURE_DEFENSE_PREVIEW_KIND,
+    )
+
+
+def attack_cash_official(now: datetime | None = None) -> dict[str, Any]:
+    """最新已落库牛攻熊空正式记录 section。"""
+    return _official_section(now, ATTACK_CASH)
+
+
+def attack_cash_strategy(now: datetime | None = None) -> dict[str, Any]:
+    """今日牛攻熊空策略视图；盘中只读 attack_cash_preview 快照，否则回退正式记录。"""
+    return _strategy_section(
+        now,
+        strategy=ATTACK_CASH,
+        preview_kind=today_repo.ATTACK_CASH_PREVIEW_KIND,
     )

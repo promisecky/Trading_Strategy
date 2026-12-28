@@ -1086,6 +1086,12 @@
   line-height: 1.6;
 }
 
+.records-metrics__zoom {
+  font-size: 12px;
+  color: #d48806;
+  margin-bottom: 6px;
+}
+
 .records-metrics {
   border: 1px solid var(--pentad-border);
   border-radius: 8px;
@@ -1276,4 +1282,9 @@
   height: 3px;
   border-radius: 2px;
   flex: none;
+}
+
+/* 集成说明: Pentad 移动壳嵌在主应用移动端顶栏(h-12=48px)下, 顶栏下移避免 sticky 遮挡主菜单 */
+.pentad-shell .m-head {
+  top: 48px;
 }

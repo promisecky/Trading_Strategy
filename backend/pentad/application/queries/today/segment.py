@@ -11,7 +11,7 @@ from typing import Any
 
 from pentad.application.queries.today.common import _now, _today
 from pentad.core.db import get_conn
-from pentad.finance.allweather.data.store import PURE_ATTACK
+from pentad.finance.allweather.data.store import ATTACK_CASH, PURE_ATTACK, PURE_DEFENSE
 
 
 def _number(value: Any) -> float | None:
@@ -143,3 +143,15 @@ def pure_attack_segment(now: datetime | None = None) -> dict[str, Any]:
     """纯进攻策略最近换仓日 → 最近交易日的区间统计（只读，口径同全天候）。"""
     today = _today(_now(now))
     return _segment_for(get_conn(), today, PURE_ATTACK)
+
+
+def pure_defense_segment(now: datetime | None = None) -> dict[str, Any]:
+    """纯防守策略最近换仓日 → 最近交易日的区间统计（只读，口径同全天候）。"""
+    today = _today(_now(now))
+    return _segment_for(get_conn(), today, PURE_DEFENSE)
+
+
+def attack_cash_segment(now: datetime | None = None) -> dict[str, Any]:
+    """牛攻熊空策略最近换仓日 → 最近交易日的区间统计（只读，口径同全天候）。"""
+    today = _today(_now(now))
+    return _segment_for(get_conn(), today, ATTACK_CASH)

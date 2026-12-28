@@ -13,7 +13,7 @@ from typing import Any, Callable, Optional
 
 from pentad.core.db import get_conn
 from pentad.finance.allweather.api import AllWeatherAPI, PreviewRequest
-from pentad.finance.allweather.data.store import PURE_ATTACK
+from pentad.finance.allweather.data.store import ATTACK_CASH, PURE_ATTACK, PURE_DEFENSE
 from pentad.finance.api import MarketDataAPI
 from pentad.finance.calendar.api import CalendarAPI
 from pentad.finance.rankings.build import build_intraday_rankings
@@ -109,8 +109,22 @@ class CaptureIntradaySnapshot:
             snapshot_at,
             pure_attack_preview.to_dict(),
         )
+        # 伴生策略盘中预估共用同一批行情与排名：纯防守（强制熊）与牛攻熊空（原始危险象限+现金）
+        peer_previews = {}
+        for strategy, kind in (
+            (PURE_DEFENSE, today_repo.PURE_DEFENSE_PREVIEW_KIND),
+            (ATTACK_CASH, today_repo.ATTACK_CASH_PREVIEW_KIND),
+        ):
+            peer = self.allweather.preview(replace(request, strategy=strategy))
+            save_snapshot(conn, kind, day, snapshot_at, peer.to_dict())
+            peer_previews[strategy] = peer
         if report:
-            report(f"策略 preview={preview.status} pure_attack={pure_attack_preview.status}")
+            report(
+                "策略 preview="
+                f"{preview.status} pure_attack={pure_attack_preview.status}"
+                f" pure_defense={peer_previews[PURE_DEFENSE].status}"
+                f" attack_cash={peer_previews[ATTACK_CASH].status}"
+            )
         return {
             "trade_date": day,
             "as_of": snapshot_at,
@@ -118,4 +132,6 @@ class CaptureIntradaySnapshot:
             "ranking_updated": ranking_updated,
             "strategy_status": preview.status,
             "pure_attack_status": pure_attack_preview.status,
+            "pure_defense_status": peer_previews[PURE_DEFENSE].status,
+            "attack_cash_status": peer_previews[ATTACK_CASH].status,
         }

@@ -127,6 +127,18 @@ def backfill_shares(body: SharesBackfillBody) -> dict[str, Any]:
     )
 
 
+class FlowsRefreshBody(BaseModel):
+    full: bool = False
+
+
+@router.post("/flows/refresh")
+def refresh_flows(body: Optional[FlowsRefreshBody] = None) -> dict[str, Any]:  # noqa: UP045
+    """份额流量物化表刷新（探索性功能，手动触发；full=true 全量重建）。"""
+    application = get_application()
+    full = bool(body.full) if body is not None else False
+    return _submit("flows", "重建份额流量", lambda report: application.flows.run(full=full, report=report))
+
+
 @router.get("/quality")
 def data_quality(limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
     """只读运行 ETF 原始数据与派生口径自检，并附带建议的派生修复计划。"""

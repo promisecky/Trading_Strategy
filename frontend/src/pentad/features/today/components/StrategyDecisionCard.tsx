@@ -164,15 +164,16 @@ export default function StrategyDecisionCard({
         {payload.days_since_rebalance != null && (
           <span>距上次调仓 {payload.days_since_rebalance} 个交易日</span>
         )}
-        {next ? (
-          <span>
-            下次调仓 {next}
-            {remaining != null ? `（还剩 ${remaining} 个交易日）` : ''}
-          </span>
-        ) : (
-          <span>调仓网格：每 6 个交易日轮动</span>
-        )}
-        {nextEntry ? (
+        {payload.state !== 'cash' &&
+          (next ? (
+            <span>
+              下次调仓 {next}
+              {remaining != null ? `（还剩 ${remaining} 个交易日）` : ''}
+            </span>
+          ) : (
+            <span>调仓网格：每 6 个交易日轮动</span>
+          ))}
+        {payload.state !== 'attack' && nextEntry ? (
           <span>
             下次允许建仓/转攻 {nextEntry}
             {entryRemaining != null ? `（还剩 ${entryRemaining} 个交易日）` : ''}

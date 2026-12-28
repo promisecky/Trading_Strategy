@@ -1,4 +1,5 @@
-import { Tag, Typography } from 'antd';
+import { Button, Card, Space, Tag, Typography } from 'antd';
+import { useState } from 'react';
 import type {
   TodayPureAttackOverview,
   TodaySegment,
@@ -9,24 +10,30 @@ import RebalanceCard from './RebalanceCard';
 import StrategyPairCard, { StrategyPairCol } from './StrategyPairCard';
 import { regimeText } from './allweatherView';
 
-const PURE_ATTACK_NOTE =
-  '强制宏观为牛、始终持有进攻组合（保留波动率、主题与拆分风控）；仅用于对照进攻端持仓，不代表全天候当前信号。';
+import { PEER_CONFIGS, type PeerVariant } from './peerConfigs';
 
 /**
  * 今日页纯进攻对照：当前持仓与最近一次换仓。
  * 数据来自 strategy_* 表；盘中使用与全天候同批生成的 pure_attack_preview 快照。
  */
 export default function PureAttackSection({
+  variant = 'pure_attack',
   section,
   segment,
   loading,
   error,
+  positionAmount,
 }: {
+  variant?: PeerVariant;
   section?: TodayPureAttackOverview;
   segment?: TodaySegment;
   loading?: boolean;
   error?: unknown;
+  /** 仓位总金额；为空时不展示金额/整手测算列。 */
+  positionAmount?: number | null;
 }) {
+  const cfg = PEER_CONFIGS[variant];
+
   const livePreview =
     section?.strategy.mode === 'preview' ? section.strategy.preview : null;
   const strategySection: TodayStrategySection | undefined = section
@@ -40,14 +47,60 @@ export default function PureAttackSection({
   const actualRegime = livePreview?.regime ?? section?.official.data?.regime ?? null;
   const regimeTagColor =
     actualRegime === 'bear' ? 'green' : actualRegime === 'bull' ? 'red' : 'default';
+  const [open, setOpen] = useState(false);
+  const STATE_TEXT: Record<string, string> = { attack: '进攻', defense: '防御', cash: '空仓' };
+  const head = livePreview ?? section?.official?.data ?? null;
+  const summary = (
+    <Space wrap size={16} style={{ fontSize: 12 }}>
+      <span>
+        状态 <Tag color={cfg.forceColor} style={{ marginInlineEnd: 0 }}>{STATE_TEXT[head?.state ?? ''] ?? '—'}</Tag>
+      </span>
+      <span>净值 {head?.nav != null ? Number(head.nav).toFixed(4) : '—'}</span>
+      <span>
+        今日{' '}
+        <span style={{ color: (head?.day_return ?? 0) > 0 ? '#cf1322' : (head?.day_return ?? 0) < 0 ? '#389e0d' : undefined }}>
+          {head?.day_return != null ? `${head.day_return > 0 ? '+' : ''}${(head.day_return * 100).toFixed(2)}%` : '—'}
+        </span>
+      </span>
+      <span>持仓 {(head?.positions ?? []).length} 只</span>
+    </Space>
+  );
+
+  if (!open) {
+    return (
+      <Card
+        size="small"
+        title={
+          <Space wrap size={6}>
+            <Typography.Text strong>{cfg.title}</Typography.Text>
+            <Tag color={cfg.forceColor} style={{ marginInlineEnd: 0 }}>{cfg.forceTag}</Tag>
+            <Tag color={regimeTagColor} style={{ marginInlineEnd: 0 }}>实际宏观 {regimeText(actualRegime)}</Tag>
+          </Space>
+        }
+        extra={
+          <Button type="link" size="small" onClick={() => setOpen(true)}>
+            展开
+          </Button>
+        }
+      >
+        {summary}
+      </Card>
+    );
+  }
 
   return (
+    <div>
+      <div style={{ textAlign: 'right', marginBottom: 4 }}>
+        <Button type="link" size="small" onClick={() => setOpen(false)}>
+          收起 {cfg.title}
+        </Button>
+      </div>
     <StrategyPairCard
-      title="纯进攻策略"
+      title={cfg.title}
       tags={
         <>
-          <Tag color="red" style={{ marginInlineEnd: 0 }}>
-            强制牛市
+          <Tag color={cfg.forceColor} style={{ marginInlineEnd: 0 }}>
+            {cfg.forceTag}
           </Tag>
           <Tag color={regimeTagColor} style={{ marginInlineEnd: 0 }}>
             实际宏观 {regimeText(actualRegime)}
@@ -55,7 +108,7 @@ export default function PureAttackSection({
         </>
       }
       note={
-        <Typography.Text type="secondary">{PURE_ATTACK_NOTE}</Typography.Text>
+        <Typography.Text type="secondary">{cfg.note}</Typography.Text>
       }
     >
       <StrategyPairCol>
@@ -65,9 +118,10 @@ export default function PureAttackSection({
           segment={segment}
           loading={loading}
           error={error}
-          titlePrefix="纯进攻 · "
-          strategyTag={<Tag color="red">强制牛市</Tag>}
-          strategyNote="纯进攻强制宏观为牛；实际宏观仅作展示，不代表全天候当前信号。"
+          positionAmount={positionAmount}
+          titlePrefix={cfg.prefix}
+          strategyTag={<Tag color={cfg.forceColor}>{cfg.forceTag}</Tag>}
+          strategyNote={cfg.strategyNote}
         />
       </StrategyPairCol>
       <StrategyPairCol>
@@ -76,10 +130,12 @@ export default function PureAttackSection({
           strategy={strategySection}
           loading={loading}
           error={error}
-          titlePrefix="纯进攻 · "
-          strategyTag={<Tag color="red">强制牛市</Tag>}
+          positionAmount={positionAmount}
+          titlePrefix={cfg.prefix}
+          strategyTag={<Tag color={cfg.forceColor}>{cfg.forceTag}</Tag>}
         />
       </StrategyPairCol>
     </StrategyPairCard>
+    </div>
   );
 }

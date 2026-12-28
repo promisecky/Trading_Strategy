@@ -14,6 +14,8 @@ from pentad.core.config import SNAPSHOT_INTERVAL_SEC
 
 PREVIEW_KIND = "allweather_preview"
 PURE_ATTACK_PREVIEW_KIND = "pure_attack_preview"
+PURE_DEFENSE_PREVIEW_KIND = "pure_defense_preview"
+ATTACK_CASH_PREVIEW_KIND = "attack_cash_preview"
 RETENTION_DAYS = 30
 # 盘中排名与快照同频（60 秒一轮），页面只读取该值做展示。
 RANKING_INTERVAL_SEC = SNAPSHOT_INTERVAL_SEC

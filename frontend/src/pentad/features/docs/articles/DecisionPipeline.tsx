@@ -40,7 +40,7 @@ const ATTACK_PIPELINE: PipelineStep[] = [
   {
     no: '④',
     cond: '以上都不是',
-    action: '💤 睡觉',
+    action: '⏸ 持有不动',
     note: '持仓随价格漂移，零交易',
     reason: 'attack_hold',
     tone: 'hold',
@@ -51,7 +51,7 @@ const DEFENSE_PIPELINE: PipelineStep[] = [
   {
     no: '①',
     cond: '判熊？（危险象限 且 up10 > 30%）',
-    action: '🛡️ 守：换仓日再平衡，否则睡觉',
+    action: '🛡️ 守：换仓日再平衡，否则持有不动',
     note: '出防门更窄：恐慌要深到 30% 以下（或危险解除）才进入第②步',
     reason: 'defense_rebalance / defense_hold',
     tone: 'hold',
@@ -67,7 +67,7 @@ const DEFENSE_PIPELINE: PipelineStep[] = [
   {
     no: '③',
     cond: '非熊 但 奇数日',
-    action: '💤 睡觉',
+    action: '⏸ 持有不动',
     note: '顶多提示“宏观转牛，等偶数日”',
     reason: 'defense_hold_bull',
     tone: 'hold',
@@ -146,7 +146,7 @@ export default function DecisionPipeline() {
     <div>
       <ArticleTitle
         title="决策流水线：每天收盘只问几个问题"
-        lead="全天候引擎的全部日常决策，可以压缩成一次翻译加两条问题流水线。这一页不解释为什么这样设计（见《能力与设计原因》），只给你一张能直接照着执行的图：先分持仓，再按顺序提问，命中第一个“是”就干活，走到底就睡觉。"
+        lead="全天候引擎的全部日常决策，可以压缩成一次翻译加两条问题流水线。这一页不解释为什么这样设计（见《能力与设计原因》），只给你一张能直接照着执行的图：先分持仓，再按顺序提问，命中第一个“是”就干活，走到底就持有不动。"
       />
 
       <Section title="1. 先翻译：今天算熊吗？">

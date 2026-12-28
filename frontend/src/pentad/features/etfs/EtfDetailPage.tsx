@@ -7,6 +7,7 @@ import { PENTAD_BASE, dataLibraryPath } from '@pentad/app/routes';
 import MacdStatePanel from './kline/MacdStatePanel';
 import { buildCandleOption } from './kline/candleOption';
 import { buildSharesOption } from './kline/sharesOption';
+import { buildShareDeltaOption } from './kline/shareDeltaOption';
 import { QUANTITY_COLOR, returnColor } from '@pentad/shared/format';
 import { useEtfs, useKline, useMacdStates, useShares } from '@pentad/features/etfs/useEtfs';
 import type { EChartsType } from 'echarts';
@@ -109,6 +110,7 @@ export default function EtfDetail() {
 
   const candleOption = useMemo(() => buildCandleOption(bars), [bars]);
   const sharesOption = useMemo(() => buildSharesOption(sharePoints), [sharePoints]);
+  const shareDeltaOption = useMemo(() => buildShareDeltaOption(sharePoints), [sharePoints]);
 
   const dailyCloses = useMemo(() => closes(dailyBars), [dailyBars]);
   const latestClose = dailyCloses.length ? dailyCloses[dailyCloses.length - 1] : null;
@@ -268,7 +270,7 @@ export default function EtfDetail() {
 
       <Card
         size="small"
-        title={`${PERIOD_LABEL[period]}K线 · 成交量 · 成交额 · MACD`}
+        title={`${PERIOD_LABEL[period]}K线 · 成交量 · 成交额 · MACD · 份额变化`}
         extra={
           <Space wrap size={8}>
             <Segmented
@@ -297,7 +299,7 @@ export default function EtfDetail() {
                 chartRef.current = chart;
                 chart.getZr().on('click', (event) => {
                   const point: [number, number] = [event.offsetX, event.offsetY];
-                  const gridIndex = [0, 1, 2].find((index) => chart.containPixel({ gridIndex: index }, point));
+                  const gridIndex = [0, 1, 2, 3].find((index) => chart.containPixel({ gridIndex: index }, point));
                   if (gridIndex == null) return;
                   const pixel = chart.convertFromPixel({ gridIndex }, point);
                   if (!Array.isArray(pixel)) return;
@@ -383,12 +385,32 @@ export default function EtfDetail() {
         />
       </Card>
 
-      <Card size="small" title="份额变化（亿份）">
+      <Card size="small" title="份额走势（亿份）">
         <Spin spinning={shares.isLoading}>
           {shares.error ? (
             <Alert type="warning" showIcon message="该标的暂无份额数据" description={String(shares.error.message)} />
           ) : sharesOption ? (
             <ThemedECharts option={sharesOption} style={{ height: 260 }} notMerge />
+          ) : (
+            <Empty description="份额数据不足" />
+          )}
+        </Spin>
+      </Card>
+
+      <Card
+        size="small"
+        title="每日份额变化（T−T-1，亿份）"
+        extra={
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            正=一级市场净申购 · 负=净赎回 · 折算日已还原口径
+          </Typography.Text>
+        }
+      >
+        <Spin spinning={shares.isLoading}>
+          {shares.error ? (
+            <Alert type="warning" showIcon message="该标的暂无份额数据" description={String(shares.error.message)} />
+          ) : shareDeltaOption ? (
+            <ThemedECharts option={shareDeltaOption} style={{ height: 240 }} notMerge />
           ) : (
             <Empty description="份额数据不足" />
           )}

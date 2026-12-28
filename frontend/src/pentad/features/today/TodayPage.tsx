@@ -2,12 +2,14 @@ import { Space, Tag } from 'antd';
 import DecisionPipelineCard from '@pentad/features/today/components/DecisionPipelineCard';
 import HoldingsCard from '@pentad/features/today/components/HoldingsCard';
 import MacroSnapshotCard from '@pentad/features/today/components/MacroSnapshotCard';
+import PositionAmountBar from '@pentad/features/today/components/PositionAmountBar';
 import PureAttackSection from '@pentad/features/today/components/PureAttackSection';
 import RankingsSection from '@pentad/features/today/components/RankingsSection';
 import RebalanceCard from '@pentad/features/today/components/RebalanceCard';
 import StrategyDecisionCard from '@pentad/features/today/components/StrategyDecisionCard';
 import StrategyPairCard, { StrategyPairCol } from '@pentad/features/today/components/StrategyPairCard';
 import TodayStatusBar from '@pentad/features/today/components/TodayStatusBar';
+import { usePositionAmount } from '@pentad/features/today/usePositionAmount';
 import { useTodayContext, useTodayOverview } from '@pentad/features/today/useToday';
 
 /**
@@ -25,6 +27,7 @@ export default function TodayData() {
   const data = overview.data;
   const calendar = data?.calendar;
   const segment = context.data?.segment;
+  const [positionAmount, setPositionAmount] = usePositionAmount();
 
   const strategySection = data
     ? {
@@ -68,6 +71,7 @@ export default function TodayData() {
         calendar={calendar}
         status={data?.status}
       />
+      <PositionAmountBar amount={positionAmount} onChange={setPositionAmount} />
       <StrategyPairCard
         title="全天候策略"
         tags={
@@ -83,6 +87,7 @@ export default function TodayData() {
             segment={segment}
             loading={overview.isLoading}
             error={overview.error}
+            positionAmount={positionAmount}
           />
         </StrategyPairCol>
         <StrategyPairCol>
@@ -91,6 +96,7 @@ export default function TodayData() {
             strategy={strategySection}
             loading={overview.isLoading}
             error={overview.error}
+            positionAmount={positionAmount}
           />
         </StrategyPairCol>
       </StrategyPairCard>
@@ -99,6 +105,7 @@ export default function TodayData() {
         segment={context.data?.pure_attack?.segment}
         loading={overview.isLoading}
         error={overview.error}
+        positionAmount={positionAmount}
       />
       <RankingsSection
         section={context.data?.rankings}

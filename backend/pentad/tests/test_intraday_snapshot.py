@@ -91,10 +91,12 @@ def test_snapshot_uses_one_quote_batch_for_macro_rankings_and_preview(monkeypatc
     assert computed[0]["quotes"] is quotes
     assert len(ranked) == 1 and ranked[0][0] == "2026-12-18"
     assert set(ranked[0][1]) == {"510300", "511010", "000300"}
-    assert len(allweather.requests) == 2
+    assert len(allweather.requests) == 4
     assert [request.strategy for request in allweather.requests] == [
         "allweather",
         "pure_attack",
+        "pure_defense",
+        "attack_cash",
     ]
     for request in allweather.requests:
         assert isinstance(request, PreviewRequest)
@@ -104,7 +106,9 @@ def test_snapshot_uses_one_quote_batch_for_macro_rankings_and_preview(monkeypatc
         assert "999999" not in request.quotes
     assert sorted(item[0] for item in saved) == [
         "allweather_preview",
+        "attack_cash_preview",
         "pure_attack_preview",
+        "pure_defense_preview",
         "ranking_attack",
         "ranking_defense",
     ]
@@ -112,3 +116,5 @@ def test_snapshot_uses_one_quote_batch_for_macro_rankings_and_preview(monkeypatc
     assert result["as_of"] == "2026-12-18 10:00:04"
     assert result["ranking_updated"] is True
     assert result["pure_attack_status"] == "ok"
+    assert result["pure_defense_status"] == "ok"
+    assert result["attack_cash_status"] == "ok"

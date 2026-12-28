@@ -4,9 +4,10 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   CALENDAR_PATH,
   DOCS_PATH,
+  FLOWS_PATH,
+  FOLLOW_PATH,
   PENTAD_BASE,
   RECORDS_PATH,
-  FOLLOW_PATH,
   SCHEDULE_PATH,
   TODAY_PATH,
   dataLibraryPath,
@@ -26,9 +27,11 @@ export default function HeaderNav() {
   const todayActive = pathname === TODAY_PATH || pathname.startsWith(`${TODAY_PATH}/`);
   const recordsActive =
     pathname === RECORDS_PATH || pathname.startsWith(`${RECORDS_PATH}/`);
+  const flowsActive = pathname === FLOWS_PATH || pathname.startsWith(`${FLOWS_PATH}/`);
   const opsActive =
     !todayActive &&
     !recordsActive &&
+    !flowsActive &&
     (pathname.startsWith(`${PENTAD_BASE}/dictionary`) ||
       pathname.startsWith(`${PENTAD_BASE}/etf/`) ||
       pathname.startsWith(`${PENTAD_BASE}/ops`));
@@ -66,6 +69,9 @@ export default function HeaderNav() {
           运维 <DownOutlined style={{ fontSize: 10 }} />
         </span>
       </Dropdown>
+      <Link to={FLOWS_PATH} style={navStyle(flowsActive)}>
+        份额
+      </Link>
       <Link to={DOCS_PATH} style={navStyle(docsActive)}>
         文档
       </Link>

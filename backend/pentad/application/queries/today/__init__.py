@@ -18,23 +18,38 @@
 from __future__ import annotations
 
 from pentad.application.queries.today.allweather import (
+    attack_cash_official,
+    attack_cash_strategy,
     official,
     pure_attack_official,
     pure_attack_strategy,
+    pure_defense_official,
+    pure_defense_strategy,
     strategy,
 )
 from pentad.application.queries.today.common import rebalance_calendar
 from pentad.application.queries.today.macro import macro
 from pentad.application.queries.today.rankings import rankings
-from pentad.application.queries.today.segment import pure_attack_segment, segment
+from pentad.application.queries.today.segment import (
+    attack_cash_segment,
+    pure_attack_segment,
+    pure_defense_segment,
+    segment,
+)
 from pentad.application.queries.today.status import status
 
 __all__ = [
     "macro",
     "official",
+    "attack_cash_official",
+    "attack_cash_segment",
+    "attack_cash_strategy",
     "pure_attack_official",
     "pure_attack_segment",
     "pure_attack_strategy",
+    "pure_defense_official",
+    "pure_defense_segment",
+    "pure_defense_strategy",
     "rankings",
     "rebalance_calendar",
     "segment",

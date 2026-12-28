@@ -138,8 +138,8 @@ export default function AllweatherEngine() {
         <Paragraph>
           系统只有三种状态：<Tag color="red">进攻</Tag>、<Tag color="orange">防御</Tag>、<Tag>现金</Tag>（全天候仅历史首日用到）。
           决策是一条流水线：先分持仓，再把宏观翻译成熊/非熊（进攻 35%、防御 30% 两条滞回线），
-          然后按顺序提问——熊当天逃、轮动日换票、拆分 T+1 插队、其余睡觉；防御熊市守网格、非熊等偶数日切攻。
-          命中第一个“是”就干活，走到底就睡觉。
+          然后按顺序提问——熊当天逃、轮动日换票、拆分 T+1 插队、其余持有不动；防御熊市守网格、非熊等偶数日切攻。
+          命中第一个“是”就干活，走到底就持有不动。
         </Paragraph>
         <Paragraph style={{ marginBottom: 0 }}>
           <Link to={`${DOCS_PATH}/decision-pipeline`}>

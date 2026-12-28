@@ -21,6 +21,7 @@ from pentad.api.routers.dictionary import etfs as etfs_api
 from pentad.api.routers.dictionary import macro as macro_api
 from pentad.api.routers.dictionary import rankings as rankings_api
 from pentad.api.routers.ops import endpoints as ops_api
+from pentad.api.routers.pages import flows as flows_api
 from pentad.api.routers.pages import records as records_api
 from pentad.api.routers.pages import today as today_api
 from pentad.composition import Application, build_application, build_services, ensure_schemas
@@ -37,6 +38,7 @@ _ROUTERS: tuple[APIRouter, ...] = (
     today_api.router,
     allweather_api.router,
     records_api.router,
+    flows_api.router,
     ops_api.router,
 )
 

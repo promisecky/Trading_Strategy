@@ -447,6 +447,9 @@ export interface TodayOverview {
   official: TodayOfficialSection;
   rebalance: TodayRebalanceSection;
   pure_attack: TodayPureAttackOverview;
+  /** 伴生策略盘中对照（与 pure_attack 同形）：强制熊市 / 牛攻熊空。 */
+  pure_defense: TodayPureAttackOverview;
+  attack_cash: TodayPureAttackOverview;
 }
 
 /** 策略依据上下文（/api/today/context）：60 秒刷新节奏。 */
@@ -454,6 +457,12 @@ export interface TodayContext {
   rankings: TodayRankingsSection;
   segment: TodaySegment;
   pure_attack: {
+    segment: TodaySegment;
+  };
+  pure_defense: {
+    segment: TodaySegment;
+  };
+  attack_cash: {
     segment: TodaySegment;
   };
 }

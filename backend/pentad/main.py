@@ -11,6 +11,7 @@ from pentad.api.routers.dictionary import etfs as etfs_api
 from pentad.api.routers.dictionary import macro as macro_api
 from pentad.api.routers.dictionary import rankings as rankings_api
 from pentad.api.routers.ops import endpoints as ops_api
+from pentad.api.routers.pages import flows as flows_api
 from pentad.api.routers.pages import records as records_api
 from pentad.api.routers.pages import today as today_api
 from pentad.composition import build_application, build_services, ensure_schemas
@@ -58,4 +59,5 @@ app.include_router(rankings_api.router)
 app.include_router(today_api.router)
 app.include_router(allweather_api.router)
 app.include_router(records_api.router)
+app.include_router(flows_api.router)
 app.include_router(ops_api.router)

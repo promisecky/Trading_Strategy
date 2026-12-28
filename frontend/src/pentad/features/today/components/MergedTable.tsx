@@ -5,8 +5,12 @@ import {
   fmtPct,
   fmtSignedPct,
   fmtSignedPp,
+  QUANTITY_COLOR,
   returnColor,
 } from '@pentad/shared/format';
+import { fmtMoney } from '@pentad/shared/money';
+import { LOT_SHARES, sizePosition } from '../positionSizing';
+import SizingSummary from './SizingSummary';
 import { commonPriceDate, type MergedAction, type MergedRow } from './mergedRows';
 
 const ACTION_COLOR: Record<MergedAction, string> = {
@@ -49,6 +53,7 @@ export default function MergedTable({
   contributionSum,
   dayReturn,
   turnover,
+  positionAmount,
 }: {
   rows: MergedRow[];
   isRebalance?: boolean;
@@ -65,6 +70,8 @@ export default function MergedTable({
   contributionSum?: number | null;
   dayReturn?: number | null;
   turnover?: number | null;
+  /** 仓位总金额；为空时不展示金额/整手测算列。 */
+  positionAmount?: number | null;
 }) {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
@@ -80,31 +87,60 @@ export default function MergedTable({
   if (blocked) empty = '数据阻断，无法展示持仓与收益';
   else if ((cashWeight ?? 0) >= 0.999) empty = '空仓（现金 100%）';
 
+  const sizingActive = positionAmount != null && positionAmount > 0;
+  const sizingWeight = (row: MergedRow): number | null =>
+    isRebalance ? (row.weightEnd ?? 0) : (row.weightEnd ?? row.weightStart ?? null);
+  const sizingByCode = sizingActive
+    ? new Map(
+        rows.map((row) => [
+          row.code,
+          sizePosition(sizingWeight(row), row.close, positionAmount),
+        ]),
+      )
+    : null;
+  const sizingRows = rows.map((row) => ({
+    weight: sizingWeight(row),
+    price: row.close,
+    stale: row.stale,
+  }));
+
   const actionTag = (row: MergedRow) => <Tag color={ACTION_COLOR[row.action]}>{row.action}</Tag>;
 
+  const sizing = Boolean(sizingByCode);
   const columns: ColumnsType<MergedRow> = [
     {
       title: '标的',
-      width: 210,
+      width: sizing ? 150 : 210,
       render: (_, row) => (
         <Space size={4} wrap>
+          {showAction ? actionTag(row) : null}
           <Typography.Text strong>{row.code}</Typography.Text>
-          <Typography.Text ellipsis style={{ maxWidth: 120 }}>
-            {row.name || '—'}
-          </Typography.Text>
+          <Typography.Text style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{row.name || '—'}</Typography.Text>
           {row.stale ? <Tag color="orange">陈旧</Tag> : null}
         </Space>
       ),
     },
     {
       title: isRebalance ? '开盘前 → 目标' : '权重',
-      width: isRebalance ? 156 : 86,
+      width: sizing ? (isRebalance ? 132 : 78) : isRebalance ? 156 : 86,
       align: 'right',
-      render: (_, row) => <span style={{ whiteSpace: 'nowrap' }}>{weightText(row, isRebalance)}</span>,
+      render: (_, row) => {
+        const sized = sizingByCode?.get(row.code);
+        return (
+          <div style={{ lineHeight: 1.35, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            <div>{weightText(row, isRebalance)}</div>
+            {sized ? (
+              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                实际 {fmtPct(sized.actualWeight, 2)}
+              </Typography.Text>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       title: dayLabel,
-      width: 100,
+      width: sizing ? 86 : 100,
       align: 'right',
       render: (_, row) => (
         <span
@@ -123,7 +159,7 @@ export default function MergedTable({
           <span>贡献(pp)</span>
         </Tooltip>
       ),
-      width: 92,
+      width: sizing ? 74 : 92,
       align: 'right',
       render: (_, row) => (
         <span
@@ -142,7 +178,7 @@ export default function MergedTable({
           <span>{priceLabel}</span>
         </Tooltip>
       ),
-      width: 86,
+      width: sizing ? 70 : 86,
       align: 'right',
       render: (_, row) => (
         <Tooltip title={row.priceDate && row.priceDate !== priceDate ? `价格日 ${row.priceDate}` : undefined}>
@@ -152,6 +188,38 @@ export default function MergedTable({
     },
   ];
 
+  if (sizingByCode) {
+    columns.splice(2, 0, {
+      title: (
+        <Tooltip title={`整手按 1 手 = ${LOT_SHARES} 份向下取整；实际金额 = 份数 × 价格，悬停可看目标金额。`}>
+          <span>整手 / 金额</span>
+        </Tooltip>
+      ),
+      width: 122,
+      align: 'right',
+      render: (_, row) => {
+        const sized = sizingByCode.get(row.code);
+        if (!sized) return '—';
+        if (sized.lots == null || sized.shares == null) {
+          return (
+            <Tooltip title="缺少价格，无法计算整手">
+              <span>—</span>
+            </Tooltip>
+          );
+        }
+        const title = `目标金额 ${fmtMoney(sized.targetAmount)} · ${sized.shares.toLocaleString('zh-CN')} 份`;
+        return (
+          <Tooltip title={title}>
+            <div style={{ lineHeight: 1.35, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+              <div style={{ color: QUANTITY_COLOR }}>{`${sized.lots.toLocaleString('zh-CN')} 手`}</div>
+              <div>{fmtMoney(sized.actualAmount)}</div>
+            </div>
+          </Tooltip>
+        );
+      },
+    });
+  }
+
   if (showSegment) {
     columns.push({
       title: (
@@ -159,21 +227,13 @@ export default function MergedTable({
           <span>{segmentLabel}</span>
         </Tooltip>
       ),
-      width: 100,
+      width: sizing ? 76 : 100,
       align: 'right',
       render: (_, row) => (
         <span style={{ color: returnColor(row.segmentReturn) }}>
           {row.segmentReturn == null ? '—' : fmtSignedPct(row.segmentReturn)}
         </span>
       ),
-    });
-  }
-
-  if (showAction) {
-    columns.push({
-      title: '动作',
-      width: 86,
-      render: (_, row) => actionTag(row),
     });
   }
 
@@ -200,6 +260,22 @@ export default function MergedTable({
               </Typography.Text>
             ) : null}
           </Space>
+          {sizingByCode ? (
+            (() => {
+              const sized = sizingByCode.get(row.code);
+              if (!sized) return null;
+              return (
+                <Typography.Text
+                  type="secondary"
+                  style={{ display: 'block', marginTop: 2, fontSize: 11, whiteSpace: 'normal' }}
+                >
+                  目标 {fmtMoney(sized.targetAmount)} → 实际 {fmtMoney(sized.actualAmount)} ·{' '}
+                  {sized.lots == null ? '—' : `${sized.lots.toLocaleString('zh-CN')} 手`} · 占比{' '}
+                  {fmtPct(sized.actualWeight, 2)}
+                </Typography.Text>
+              );
+            })()
+          ) : null}
         </div>
       ),
     },
@@ -253,13 +329,28 @@ export default function MergedTable({
 
   return (
     <div>
+      <SizingSummary amount={positionAmount} rows={sizingRows} cashWeight={cashWeight} />
       <Table<MergedRow>
         rowKey="code"
         size="small"
         pagination={false}
         dataSource={rows}
         tableLayout={isMobile ? 'fixed' : undefined}
-        scroll={isMobile ? undefined : { x: isRebalance ? 800 : 640 }}
+        scroll={
+          isMobile
+            ? undefined
+            : {
+                x: sizingActive
+                  ? isRebalance
+                    ? 634
+                    : showSegment
+                      ? 634
+                      : 558
+                  : isRebalance
+                    ? 800
+                    : 640,
+              }
+        }
         columns={isMobile ? mobileColumns : columns}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} /> }}
       />

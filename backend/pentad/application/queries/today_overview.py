@@ -47,6 +47,22 @@ def overview(now: datetime | None = None) -> dict[str, Any]:
                 calendar_fields=calendar,
             ),
         },
+        "pure_defense": {
+            "strategy": today_query.pure_defense_strategy(now=moment),
+            "official": today_query.pure_defense_official(now=moment),
+            "rebalance": today_rebalance.pure_defense_rebalance(
+                now=moment,
+                calendar_fields=calendar,
+            ),
+        },
+        "attack_cash": {
+            "strategy": today_query.attack_cash_strategy(now=moment),
+            "official": today_query.attack_cash_official(now=moment),
+            "rebalance": today_rebalance.attack_cash_rebalance(
+                now=moment,
+                calendar_fields=calendar,
+            ),
+        },
     }
 
 
@@ -63,5 +79,11 @@ def context(now: datetime | None = None) -> dict[str, Any]:
         "segment": today_query.segment(now=moment),
         "pure_attack": {
             "segment": today_query.pure_attack_segment(now=moment),
+        },
+        "pure_defense": {
+            "segment": today_query.pure_defense_segment(now=moment),
+        },
+        "attack_cash": {
+            "segment": today_query.attack_cash_segment(now=moment),
         },
     }

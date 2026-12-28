@@ -8,6 +8,8 @@ const DEA_COLOR = '#fa8c16';
 const AMOUNT_COLOR = '#722ed1';
 const MUTED_COLOR = '#8c8c8c';
 const SELL_COLOR = '#1677ff';
+const SHARE_UP_COLOR = '#1677ff';
+const SHARE_DOWN_COLOR = '#91a7c9';
 
 function fmtPrice(value: number | null | undefined): string {
   return value == null ? '—' : value.toFixed(3);
@@ -79,6 +81,14 @@ export function buildCandleOption(
     const prev = i > 0 ? valid[i - 1].close : null;
     return prev != null && prev !== 0 && bar.close != null ? bar.close / prev - 1 : null;
   });
+  // 一级市场净申赎: T 份额 − T-1 份额; 折算日先按 ratio 还原 T-1 口径再相减, 避免把折算当成申购。
+  const shareDeltas = valid.map((bar, i) => {
+    if (i === 0 || bar.shares_yi == null) return null;
+    const prev = valid[i - 1];
+    if (prev.shares_yi == null) return null;
+    const base = bar.share_event === 'split' ? prev.shares_yi * Number(bar.share_ratio ?? 1) : prev.shares_yi;
+    return bar.shares_yi - base;
+  });
 
   return {
     animation: false,
@@ -104,6 +114,14 @@ export function buildCandleOption(
           tooltipRow('成交额', bar.amount_yi == null ? '—' : `${bar.amount_yi.toFixed(2)} 亿`),
           tooltipRow('未复权收盘', fmtPrice(bar.raw_close)),
           tooltipRow('份额', bar.shares_yi == null ? '—' : `${bar.shares_yi.toFixed(2)} 亿份`),
+          tooltipRow(
+            '净申赎',
+            shareDeltas[idx] == null
+              ? '—'
+              : `${shareDeltas[idx]! >= 0 ? '+' : ''}${shareDeltas[idx]!.toFixed(2)} 亿份` +
+                  (bar.share_event === 'split' ? `（折算×${Number(bar.share_ratio ?? 0).toFixed(2)}已还原）` : ''),
+            SHARE_UP_COLOR,
+          ),
           tooltipRow('AUM', bar.aum_yi == null ? '—' : `${bar.aum_yi.toFixed(2)} 亿`),
           tooltipRow('DIF', fmtValue(bar.dif, 4)),
           tooltipRow('DEA', fmtValue(bar.dea, 4)),
@@ -121,9 +139,10 @@ export function buildCandleOption(
       data: ['成交额', 'DIF', 'DEA', 'MACD'],
     },
     grid: [
-      { left: 64, right: 24, top: 28, height: '42%' },
-      { left: 64, right: 24, top: '53%', height: '12%' },
-      { left: 64, right: 24, top: '69%', height: '18%' },
+      { left: 64, right: 24, top: 28, height: '34%' },
+      { left: 64, right: 24, top: '44%', height: '10%' },
+      { left: 64, right: 24, top: '56.5%', height: '15%' },
+      { left: 64, right: 24, top: '74%', height: '15%' },
     ],
     xAxis: [
       {
@@ -147,6 +166,14 @@ export function buildCandleOption(
         data: dates,
         gridIndex: 2,
         boundaryGap: false,
+        axisLabel: { show: false },
+        axisLine: { lineStyle: { color: '#d9d9d9' } },
+      },
+      {
+        type: 'category',
+        data: dates,
+        gridIndex: 3,
+        boundaryGap: false,
         axisLabel: { color: '#8c8c8c', fontSize: 10 },
         axisLine: { lineStyle: { color: '#d9d9d9' } },
       },
@@ -168,10 +195,17 @@ export function buildCandleOption(
         axisLabel: { fontSize: 10, color: '#8c8c8c' },
         splitLine: { lineStyle: { color: '#f5f5f5' } },
       },
+      {
+        gridIndex: 3,
+        scale: true,
+        splitNumber: 2,
+        axisLabel: { fontSize: 9, color: '#8c8c8c', formatter: '{value}亿' },
+        splitLine: { show: false },
+      },
     ],
     dataZoom: [
-      { type: 'inside', xAxisIndex: [0, 1, 2], start: 0, end: 100 },
-      { type: 'slider', xAxisIndex: [0, 1, 2], bottom: 6, height: 18 },
+      { type: 'inside', xAxisIndex: [0, 1, 2, 3], start: 0, end: 100 },
+      { type: 'slider', xAxisIndex: [0, 1, 2, 3], bottom: 6, height: 18 },
     ],
     series: [
       {
@@ -248,6 +282,23 @@ export function buildCandleOption(
         data: dea,
         symbol: 'none',
         lineStyle: { width: 1.2, color: DEA_COLOR },
+      },
+      {
+        name: '净申赎',
+        type: 'bar',
+        xAxisIndex: 3,
+        yAxisIndex: 4,
+        data: shareDeltas,
+        itemStyle: {
+          color: (params) => ((params.value as number | null) ?? 0) >= 0 ? SHARE_UP_COLOR : SHARE_DOWN_COLOR,
+        },
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          label: { show: false },
+          lineStyle: { color: '#bfbfbf', type: 'solid', width: 1 },
+          data: [{ yAxis: 0 }],
+        },
       },
     ],
   };

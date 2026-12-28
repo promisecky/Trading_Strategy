@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Col, Modal, Row, Space, Spin, Tag, Typography } from 'antd';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
@@ -6,7 +6,7 @@ import { DOCS_PATH, RECORDS_PATH } from '@pentad/app/routes';
 import type { RebalanceEvent } from '@pentad/api/types/allweather';
 import type { TodayCalendar, TodayMacroSection, TodayStatus, TodayStrategySection } from '@pentad/api/types';
 import { useCalendarMonth } from '@pentad/features/calendar/useCalendar';
-import { useRebalanceEvents } from '@pentad/features/allweather/useAllWeather';
+import { useAllWeatherDay, useRebalanceEvents } from '@pentad/features/allweather/useAllWeather';
 
 const { Text } = Typography;
 
@@ -23,18 +23,18 @@ const ATTACK_STEPS: LaneStep[] = [
   { no: '①', cond: '判熊？', action: '⚡ 当天切防御（不看日历）', reasons: ['defense_enter'] },
   { no: '②', cond: '换仓日 i%6==4？', action: '🔁 换票：重选 TOP5', reasons: ['attack_rotate'] },
   { no: '③', cond: '拆分 T+1 打到持仓？', action: '⚠️ 插队强换', reasons: ['split_clean'] },
-  { no: '④', cond: '以上都不是', action: '💤 睡觉（持仓漂移）', reasons: ['attack_hold'] },
+  { no: '④', cond: '以上都不是', action: '⏸ 持有不动（持仓漂移）', reasons: ['attack_hold'] },
 ];
 
 const DEFENSE_STEPS: LaneStep[] = [
   {
     no: '①',
-    cond: '判熊？→ 换仓日再平衡，否则睡觉',
+    cond: '判熊？→ 换仓日再平衡，否则持有不动',
     action: '🛡️ 守',
     reasons: ['defense_rebalance', 'defense_hold'],
   },
   { no: '②', cond: '非熊 且 偶数日？', action: '🏃 切进攻', reasons: ['defense_exit'] },
-  { no: '③', cond: '非熊 但 奇数日', action: '💤 睡觉（等偶数日）', reasons: ['defense_hold_bull'] },
+  { no: '③', cond: '非熊 但 奇数日', action: '⏸ 持有不动（等偶数日）', reasons: ['defense_hold_bull'] },
 ];
 
 const CASH_STEPS: LaneStep[] = [
@@ -64,11 +64,13 @@ function MonthRhythmCalendar({
   today,
   todayRebalanced,
   todayEntry,
+  selectedDate,
   onSelect,
 }: {
   today: string;
   todayRebalanced: boolean;
   todayEntry: RebalanceEvent | null;
+  selectedDate: string | null;
   onSelect: (entry: RebalanceEvent) => void;
 }) {
   const [viewMonth, setViewMonth] = useState(today.slice(0, 7));
@@ -87,6 +89,23 @@ function MonthRhythmCalendar({
     const d = new Date(year, mon - 1 + delta, 1);
     setViewMonth(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
   };
+  // 弹层打开时：←/→ 在本月换仓日之间切换（按日期升序，到头停止）
+  useEffect(() => {
+    if (!selectedDate) return;
+    const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const idx = sorted.findIndex((item) => item.date === selectedDate);
+      if (idx < 0) return;
+      const next = sorted[idx + (e.key === 'ArrowRight' ? 1 : -1)];
+      if (next) onSelect(next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedDate, events, onSelect]);
+
   const leading = days.length ? (new Date(`${viewMonth}-01T00:00:00`).getDay() + 6) % 7 : 0;
   const cells: Array<{ date: string | null; day: number }> = [];
   for (let i = 0; i < leading; i += 1) cells.push({ date: null, day: 0 });
@@ -193,6 +212,11 @@ function MonthRhythmCalendar({
 
 /** 换仓详情弹窗：牛熊、状态转移、原因与进出标的。 */
 function RebalanceDetail({ entry, onClose }: { entry: RebalanceEvent | null; onClose: () => void }) {
+  const day = useAllWeatherDay(entry?.date ?? null);
+  const positions = (day.data?.positions ?? []) as Array<{ code: string; name?: string | null; weight: number }>;
+  const st = day.data?.state as
+    | { cash_weight?: number | null; closed_segment_return?: number | null; nav?: number | null }
+    | undefined;
   return (
     <Modal
       open={entry != null}
@@ -256,6 +280,39 @@ function RebalanceDetail({ entry, onClose }: { entry: RebalanceEvent | null; onC
                 </Text>
               )}
             </div>
+          </div>
+          <div>
+            <Text strong style={{ fontSize: 12.5 }}>
+              换仓后持仓
+            </Text>
+            <div style={{ marginTop: 4 }}>
+              {day.isLoading ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>加载当日持仓…</Text>
+              ) : positions.length ? (
+                positions.map((pos) => (
+                  <Tag key={pos.code} style={{ marginBottom: 4 }}>
+                    {pos.name ?? pos.code} {pos.code}{' '}
+                    <Text strong style={{ color: '#1677ff' }}>
+                      {(pos.weight * 100).toFixed(1)}%
+                    </Text>
+                  </Tag>
+                ))
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>—</Text>
+              )}
+              {st && (st.cash_weight ?? 0) > 0.0001 ? (
+                <Tag style={{ marginBottom: 4 }}>现金 {(st.cash_weight! * 100).toFixed(1)}%</Tag>
+              ) : null}
+            </div>
+            {st?.closed_segment_return != null ? (
+              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+                该段收益{' '}
+                <Text style={{ color: st.closed_segment_return >= 0 ? '#cf1322' : '#389e0d' }}>
+                  {`${st.closed_segment_return > 0 ? '+' : ''}${(st.closed_segment_return * 100).toFixed(2)}%`}
+                </Text>
+                {' '}· 期末净值 {st.nav != null ? Number(st.nav).toFixed(4) : '—'}
+              </Text>
+            ) : null}
           </div>
           <Text type="secondary" style={{ fontSize: 11.5 }}>
             仅展示最近 5 次换仓的完整明细；更早记录请到
@@ -331,8 +388,12 @@ export default function DecisionPipelineCard({
               {translateTag.text}
             </Tag>
           ) : null}
-          <Tag style={{ marginInlineEnd: 0 }}>换仓日 {dueNote}</Tag>
-          <Tag style={{ marginInlineEnd: 0 }}>偶数日 {entryNote}</Tag>
+          {state !== 'cash' ? (
+            <Tag style={{ marginInlineEnd: 0 }}>换仓日 {dueNote}</Tag>
+          ) : null}
+          {state !== 'attack' ? (
+            <Tag style={{ marginInlineEnd: 0 }}>偶数日 {entryNote}</Tag>
+          ) : null}
         </Space>
       }
     >
@@ -341,6 +402,9 @@ export default function DecisionPipelineCard({
           判熊 = 危险象限{risk == null ? '' : risk ? ' ✓' : ' ✗'} 且 up10 &gt; 本侧线；
           up10 <Text strong>{fmtPct(up10)}</Text> vs {state === 'defense' ? '防御' : '进攻'}线{' '}
           <Text strong>{line}%</Text>
+          {up10 == null && risk === true ? (
+            <Text type="warning">（up10 缺失 → 按判熊处理，引擎口径）</Text>
+          ) : null}
           {up10 != null && risk === true && (
             <Text type="secondary">
               {' '}
@@ -406,6 +470,7 @@ export default function DecisionPipelineCard({
           <Col xs={24} md={11}>
             {status ? (
               <MonthRhythmCalendar
+                selectedDate={selected?.date ?? null}
                 today={status.today}
                 todayRebalanced={Boolean(src.is_rebalance)}
                 todayEntry={
@@ -439,21 +504,6 @@ export default function DecisionPipelineCard({
               ⚡ 今日判定已跳变 {strategy.flips.state_flips} 次
             </Tag>
           ) : null}
-          {up10 != null && risk === true && regime === 'bear' ? (
-            <Tag color="green" style={{ marginInlineEnd: 0 }}>
-              熊已确认：up10 高于本侧线 {(up10 * 100 - line).toFixed(1)}pp
-            </Tag>
-          ) : null}
-          {up10 != null && risk === true && regime !== 'bear' ? (
-            <Tag style={{ marginInlineEnd: 0 }}>
-              出清生效：up10 需再升 {(line - up10 * 100).toFixed(1)}pp 才回到本侧线上方
-            </Tag>
-          ) : null}
-          {risk === false ? (
-            <Tag color="red" style={{ marginInlineEnd: 0 }}>
-              安全区：转熊需先进入危险象限
-            </Tag>
-          ) : null}
           {src.split_trigger === true ? (
             (src.split_hit_codes ?? []).length > 0 ? (
               <Tag color="orange" style={{ marginInlineEnd: 0 }}>
@@ -462,16 +512,7 @@ export default function DecisionPipelineCard({
             ) : (
               <Tag style={{ marginInlineEnd: 0 }}>拆分 T+1 有事件但未命中持仓</Tag>
             )
-          ) : src.split_trigger === false ? (
-            <Tag style={{ marginInlineEnd: 0 }}>今日无拆分插队</Tag>
           ) : null}
-          <Tag style={{ marginInlineEnd: 0 }}>
-            {state === 'attack'
-              ? '进攻盯 🔁 轮动日；例外：转熊当日 / 拆分插队'
-              : state === 'defense'
-                ? '防御盯 ⏳ 偶数日（转攻门）+ 🔁 再平衡'
-                : '现金盯 ⏳ 偶数日建仓'}
-          </Tag>
         </Space>
         <Text type="secondary" style={{ fontSize: 12 }}>
           今日动作：

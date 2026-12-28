@@ -21,7 +21,7 @@ from typing import Any
 from pentad.application.queries.today import rebalance_calendar
 from pentad.core.db import get_conn
 from pentad.finance.allweather.api import get_api as get_allweather_api
-from pentad.finance.allweather.data.store import PURE_ATTACK
+from pentad.finance.allweather.data.store import ATTACK_CASH, PURE_ATTACK, PURE_DEFENSE
 from pentad.finance.allweather.reasons import reason_text
 from pentad.finance.calendar.api import get_api as get_calendar_api
 from pentad.finance.today.data import repo as today_repo
@@ -667,5 +667,47 @@ def pure_attack_rebalance(
         fields,
         strategy=PURE_ATTACK,
         preview_kind=today_repo.PURE_ATTACK_PREVIEW_KIND,
+    )
+    return section.to_dict()
+
+
+def pure_defense_rebalance(
+    now: datetime | None = None,
+    *,
+    calendar_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """纯防守换仓 section（只读）：盘中读 pure_defense_preview，其余读正式换仓记录；不写库。"""
+    moment = now or datetime.now()
+    today = moment.date().isoformat()
+    conn = get_conn()
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    section = _resolve_section(
+        moment,
+        today,
+        conn,
+        fields,
+        strategy=PURE_DEFENSE,
+        preview_kind=today_repo.PURE_DEFENSE_PREVIEW_KIND,
+    )
+    return section.to_dict()
+
+
+def attack_cash_rebalance(
+    now: datetime | None = None,
+    *,
+    calendar_fields: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """牛攻熊空换仓 section（只读）：盘中读 attack_cash_preview，其余读正式换仓记录；不写库。"""
+    moment = now or datetime.now()
+    today = moment.date().isoformat()
+    conn = get_conn()
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    section = _resolve_section(
+        moment,
+        today,
+        conn,
+        fields,
+        strategy=ATTACK_CASH,
+        preview_kind=today_repo.ATTACK_CASH_PREVIEW_KIND,
     )
     return section.to_dict()
