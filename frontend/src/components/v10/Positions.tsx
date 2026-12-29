@@ -7,7 +7,7 @@ export default function Positions({ data, inspect }: V10Props) {
   if (!data.positions?.length && !data.mode) return null
   return <section>
     <div className="head v-row">
-      <h2>持仓核对</h2><span>{last.date} 日终 · {data.positions?.length ?? 0} 只</span>
+      <h2>持仓核对</h2><span>{last.date} 日终 · {new Set(data.positions.map(x => x.code.slice(0, 6))).size} 只基金 · {data.positions.length} 个批次</span>
       <span>持仓市值 {num(last.value - last.cash - last.receivable)} 元</span>
       {data.reference != null && <span className="right">
         同期模拟资产 {num(data.reference)} 元 · 成交账差额 <b className={tone(gap)}>{gap > 0 ? '+' : ''}{num(gap)} 元</b>
@@ -17,7 +17,7 @@ export default function Positions({ data, inspect }: V10Props) {
       <thead><tr>{['标的', '首笔买入', '持仓交易日', '份数', '估值价', '市值', '仓位', '本轮盈亏', '本轮收益率'].map(t =>
         <th key={t}>{t}</th>)}</tr></thead>
       <tbody>{data.positions.map(x => <tr key={x.code}>
-        <td><button className="link" onClick={() => inspect(x.code)}>{data.names[x.code]} ↗</button></td>
+        <td><button className="link" onClick={() => inspect(x.code)}>{data.names[x.code]} ↗<small>{x.code.slice(0, 6)}{x.code.endsWith('+') ? ' · 追加仓' : ''}</small></button></td>
         <td><button className="link" onClick={() => inspect(x.code, x.entry)}>{x.entry}</button></td>
         <td>{x.days}</td><td>{num(x.units, 0)}</td>
         <td>{num(x.price, 3)}{x.priced !== last.date && <small>{x.priced}</small>}</td>

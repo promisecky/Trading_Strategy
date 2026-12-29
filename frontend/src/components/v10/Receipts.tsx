@@ -26,11 +26,13 @@ export default function Receipts({ data, profile, save, busy }: {
 }) {
   const orders = data.awaiting ?? []
   const [values, set] = useState<Record<string, V10Draft>>({})
-  const incomplete = orders.some(t => invalid(t, values[t.code] ?? blank))
+  const ready = orders.filter(t => !invalid(t, values[t.code] ?? blank)).length
+  const incomplete = ready !== orders.length
   const fills = orders.map(t => receipt(t, values[t.code] ?? blank))
   return <section className="reconcile">
     <div className="head v-row">
       <h2>{orders[0].date} · 待核对 {orders.length} 笔</h2>
+      <span role="status" className="fresh">已填妥 {ready} / {orders.length} 笔 · {incomplete ? '请逐笔填写或标记未成交' : '请确认后保存'}</span>
       <span className="warn">账本停在 {data.plan.asof} 收盘，核对后再生成后续计划</span>
     </div>
     <form onSubmit={e => {
@@ -64,6 +66,8 @@ export default function Receipts({ data, profile, save, busy }: {
             num(f.quantity * f.price + (t.side === 'BUY' ? f.fee : -f.fee)) + ' 元')}</p>
         </fieldset>
       })}
+      {!incomplete && <p className="fresh">成交 {fills.filter(x => x.quantity > 0).length} 笔 · 未成交 {fills.filter(x => !x.quantity).length} 笔 ·
+        本批现金净变化 {num(fills.reduce((sum, x) => sum + (x.side === 'BUY' ? -1 : 1) * x.quantity * x.price - x.fee, 0))} 元（含费用）</p>}
       <button className="primary" disabled={busy || incomplete}>{busy ? '核对中…' : '确认当日回单并重算'}</button>
     </form>
   </section>

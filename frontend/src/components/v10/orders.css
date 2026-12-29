@@ -1,0 +1,30 @@
+.v10 .desk, .v10 .broker { padding: 15px 18px; font-size: 13px; background: #101e32 }
+.v10 .desk.actual { background: linear-gradient(105deg,#0b302f,#102237) }
+.v10 .desk:not(.actual) em { color: #ffd681; background: #40311d }
+.v10 .desk .v-row strong, .v10 .execution b { font-size: 17px }
+.v10 .order-facts, .v10 .broker-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; margin-top:14px }
+.v10 .order-facts { color:#a7bdd5; font-size:12px; font-variant-numeric:tabular-nums }
+.v10 .order-facts strong { display:block; font-size:16px; margin:3px 0; overflow-wrap:anywhere }
+.v10 .broker label { display:grid; align-content:start; gap:4px; color:#e2e8f0 }
+.v10 .broker small, .v10 .broker p { color:#a8bad0; font-size:12px }
+.v10 .broker input { width:100%; min-width:0; border:1px solid #456181; padding:7px; background:#081421; border-radius:6px }
+.v10 .execution.buy { border-left-color:#fb7185 }
+.v10 .execution.sell { border-left-color:#34d399 }
+.v10 .execution summary { cursor:pointer; color:#93c5fd; padding:6px 0 }
+.v10 .execution p { overflow-wrap:anywhere }
+@media(max-width:640px){
+  .v10 .order-facts { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .v10 .order-facts strong { font-size:14px }
+  .v10 .execution { margin:10px; padding:10px }
+}
+
+.v10 .desk-help, .v10 .old-books { font-size:12px; margin-bottom:12px }
+.v10 .desk-help summary { cursor:pointer; color:#9bb9d9 }
+.v10 .desk-help p { padding-top:6px }
+.v10 .desk-help summary:focus-visible, .v10 .execution summary:focus-visible { outline:2px solid #38bdf8 }
+@media(max-width:640px){
+  .v10 .accounts .head, .v10 .interval { gap:7px 10px }
+  .v10 .desk, .v10 .broker { padding:12px }
+  .v10 .accounts .caption { padding:7px 12px }
+  .v10 .old-books { gap:8px }
+}

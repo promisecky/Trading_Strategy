@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { V10Line, V10Plan, V10Props } from '../../api/types'
+import OrderDesk from './OrderDesk'
 import { num, pct, side } from './format'
 
 function useExpired(iso: string | null) {
@@ -14,7 +15,7 @@ function useExpired(iso: string | null) {
       document.removeEventListener('visibilitychange', tick)
     }
   }, [iso])
-  return !iso || now >= Date.parse(iso)
+  return !iso || !Number.isFinite(Date.parse(iso)) || now >= Date.parse(iso)
 }
 
 function Line({ item: x, data, inspect }: V10Props & { item: V10Line }) {
@@ -40,25 +41,7 @@ function Tickets({ plan, ...props }: V10Props & { plan: V10Plan }) {
   const count = orders.length
   if (plan.blocked) return <p className="notice">{plan.blocked}</p>
   return <>
-    <div className="v-row account">
-      <b>{count ? count + ' 笔待核对委托' : '无新委托'}</b>
-      <span>总资产 <strong>{num(plan.value)}</strong></span>
-      <span>可用现金 <strong>{num(plan.cash)}</strong></span>
-      <span>买入预留 <strong>{num(plan.reserved)}</strong></span>
-      <span>预计总仓位 <strong>{pct(plan.rows.reduce((v, x) => v + x.target, 0))}</strong></span>
-    </div>
-    {orders.map(x => <article className="execution" key={x.code}>
-      <div className="v-row">
-        <b className={x.side === 'BUY' ? 'gain' : 'loss'}>{side[x.side]} · {props.data.names[x.code]} {x.code.slice(0, 6)}</b>
-        <strong>{num(x.quantity, 0)} 份 · {num(x.quantity / 100, 2)} 手</strong>
-        <strong>{x.price ? '买入限价不高于 ' + num(x.price, 3) + ' 元' : '开盘卖出 · 未设置卖价下限'}</strong>
-        <span>仓位 {pct(x.current)} → {pct(x.target)}</span>
-      </div>
-      <p>{x.price ? '最高买入金额' : '按前收估算卖出金额'} {num(x.amount)} 元 · 估算费用 {num(x.fee)} 元 ·
-        {x.price ? ' 含费预留 ' + num(x.reserve) : ' 估计净回款 ' + num(x.amount - x.fee)} 元</p>
-      <p>{x.reason}</p>
-      {x.details.map(v => <p key={v}>{v}</p>)}
-    </article>)}
+    <OrderDesk {...props} />
     <div className="scroll ticket"><table>
       <thead><tr>{['标的 / 日 K', '收盘价', '动作', '委托参考', '持有份数', '委托份数', '当前 → 预计仓位', '预留资金', '信号依据'].map(t =>
         <th className={t === '信号依据' ? 'explain' : ''} key={t}>{t}</th>)}</tr></thead>
@@ -77,14 +60,18 @@ export default function Plan(props: V10Props & { unavailable: boolean }) {
   const { plan } = props.data
   const expired = useExpired(plan.expires)
   const block = props.unavailable ? '正在核对行情或连接异常，暂停显示委托'
-    : plan.blocked || (expired ? '开盘窗口已结束，请在收盘后更新' : null)
+    : plan.blocked || (!plan.next || plan.next <= plan.asof || plan.expected !== plan.asof || !plan.rows?.length
+      || plan.cash == null || plan.reserved == null || !Number.isFinite(plan.cash + plan.reserved)
+      || plan.reserved < 0 || plan.reserved > plan.cash + 0.001
+      || plan.rows.some(x => x.quantity && (x.side === 'BUY' ? !x.price || x.price < 0 : x.side !== 'SELL'))
+      ? '计划数据不完整，请重新读取行情' : null) || (expired ? '开盘窗口已结束，请在收盘后更新' : null)
+  const label = props.data.mode === 'confirmed' ? '成交账' : props.data.mode ? '同步模拟 · 仅供对照' : '历史回测 · 仅供对照'
   return <section>
     <div className="head v-row">
+      <span>{label}</span>
       <h2>{block ? '次日计划暂停' : plan.next + ' 开盘计划'}</h2>
       {!block && <span>请提前核对 · 北京时间 09:20 至 09:25 不可撤单</span>}
     </div>
-    {!props.data.mode && <p className="caption">下方为历史模拟账户。请新建跟投并核对回单来生成个人计划，追加资格取决于实际成交成本。</p>}
-    {plan.rows.length > 0 && !block && !!props.data.mode && <p className="caption">{props.data.mode === 'confirmed' ? '成交账 · 请按实际可用资金核对' : '同步模拟 · 仅用于对照，不代表真实仓位'}</p>}
     {block ? <p className="notice" role="alert">{block}。最近应有收盘日 {plan.expected ?? '未知'}，当前数据 {plan.asof}。可继续查看账本和历史记录。</p>
       : <Tickets plan={plan} {...props} />}
   </section>

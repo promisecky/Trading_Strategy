@@ -40,19 +40,22 @@ function BookView({ data, unavailable }: { data: V10Overview; unavailable: boole
   }
   const last = data.daily[data.daily.length - 1]
   const previous = data.daily[data.daily.length - 2]
+  const personal = data.mode === 'confirmed'
+  const plan = !data.awaiting?.length && page === 0 && <Plan data={data} inspect={inspect} unavailable={unavailable} />
   const change = last.value - (previous?.value ?? data.initial)
   return <>
+    {!personal && <Summary data={data} />}
+    <nav>{pages.map((t, i) => <button key={t} aria-pressed={i === page} onClick={() => select(i)}>
+      {data.mode && i === 1 ? '账户分析' : t}</button>)}</nav>
+    {plan}
     {data.mode && <div className="v-row interval">
       <strong>{data.mode === 'confirmed' ? '成交账' : '同步模拟'} · {data.daily[0].date} 至 {last.date}</strong>
       <span>{data.daily.length} 个交易日</span>
       <span>当日盈亏 <b className={tone(change)}>{num(change)} 元</b></span>
       <span>现金 {num(last.cash)}</span><span>应收 {num(last.receivable)}</span>
-      <span>{Object.keys(last.units).length} 笔持仓</span>
+      <span>{new Set(Object.keys(last.units).map(c => c.slice(0, 6))).size} 只基金 · {Object.keys(last.units).length} 个批次</span>
     </div>}
-    <Summary data={data} />
-    <nav>{pages.map((t, i) => <button key={t} aria-pressed={i === page} onClick={() => select(i)}>
-      {data.mode && i === 1 ? '账户分析' : t}</button>)}</nav>
-    <div hidden={page !== 0 || !!data.awaiting?.length}><Plan data={data} inspect={inspect} unavailable={unavailable} /></div>
+    {personal && <Summary data={data} />}
     {page <= 1 && <Positions data={data} inspect={inspect} />}
     {page === 0 && <Performance data={data} />}
     {page === 1 && <Analysis data={data} inspect={inspect} />}
@@ -66,12 +69,12 @@ function BookView({ data, unavailable }: { data: V10Overview; unavailable: boole
   </>
 }
 
-function PreviousBooks() {
+function PreviousBooks({ compact = false }: { compact?: boolean }) {
   const r22 = hasPreviousAccounts('R22')
   const v10 = hasPreviousAccounts('V10')
   if (!r22 && !v10) return null
-  return <div className="v-row notice">
-    <span>本机有旧跟投账本。持仓和回单仍在原账户，请勿按本页历史回测下单。</span>
+  return <div className={compact ? 'v-row old-books' : 'v-row notice'}>
+    {!compact && <span>本机有旧跟投账本。持仓和回单仍在原账户，请勿按本页历史回测下单。</span>}
     {r22 && <Link className="link" to="/v10/accounts/r22">查看原 R22 跟投账本</Link>}
     {v10 && <Link className="link" to="/v10/accounts/v10">查看原 V10 跟投账本</Link>}
   </div>
@@ -103,13 +106,15 @@ function Workspace({ strategy }: { strategy: V10Strategy }) {
           {refresh.isPending ? '更新中…' : '更新行情'}</button>
       </div>
     </header>
-    <div className="notes">
-      <span>交易日自动更新 · 北京时间 08:50、16:50、19:50、21:50、23:50 · 服务启动补查</span>
-      {market?.update?.at && <span className={market.update.failed ? 'warn' : ''}> 最近检查 {market.update.at.slice(5, 16).replace('T', ' ')} {market.update.message}</span>}
-      {archive && <p>仅供原账户核对和跟投。此处数据与 R32-I 分开保存，委托请勿合并。</p>}
-      {strategy !== 'V10' && <p>主仓和追加仓分列，＋表示同一基金的追加批次，下单使用六位代码。请按实际成交分别核对。</p>}
-    </div>
-    {!archive && !adding && !busy && <PreviousBooks />}
+    {market?.update?.failed && <p className="notice" role="alert">最近一次更新失败 · {market.update.message}</p>}
+    {archive && <p className="notice">原跟投账本与 R32-I 分开保存，请勿合并委托。</p>}
+    <details className="desk-help">
+      <summary>行情自动更新与分批核单说明</summary>
+      <p>交易日自动更新 · 北京时间 08:50、16:50、19:50、21:50、23:50 · 服务启动补查</p>
+      {market?.update?.at && <p>最近检查 {market.update.at.slice(5, 16).replace('T', ' ')} {market.update.message}</p>}
+      {strategy !== 'V10' && <p>＋表示同一基金的追加批次，下单使用六位代码，按实际成交分别核对。</p>}
+    </details>
+    {!archive && !selected && !adding && !busy && <PreviousBooks />}
     {query.isPending && <p className="notes">核验行情、回放组合交易中…</p>}
     {bad && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}
       <button className="link" onClick={() => query.refetch()}>重新读取</button></p>}
@@ -117,13 +122,14 @@ function Workspace({ strategy }: { strategy: V10Strategy }) {
     {market && <Accounts market={market} {...follow} adding={adding} toggle={setAdding}
       canActivate={!bad && !market.plan.blocked && !refresh.isPending && !query.isFetching && !follow.query.isFetching
         && !follow.error && data?.mode === 'confirmed' && !data.awaiting?.length && !data.plan.blocked} />}
+    {!archive && !!selected && !adding && !busy && <PreviousBooks compact />}
     {follow.error && <p role="alert" className="notice">{follow.error}</p>}
     {!adding && selected && follow.query.isPending && <p className="notes">重放独立账户…</p>}
     {!adding && data && <>
       {!!data.awaiting?.length && selected &&
         <Receipts key={selected.id + selected.revision + data.awaiting[0].date} data={data} profile={selected} save={save} busy={busy || bad || refresh.isPending || follow.query.isError} />}
       <BookView key={(selected?.id || 'base') + data.mode} data={data}
-        unavailable={bad || busy || refresh.isPending || follow.query.isError} />
+        unavailable={bad || busy || refresh.isPending || follow.query.isError || !!follow.error} />
     </>}
   </div>
 }
