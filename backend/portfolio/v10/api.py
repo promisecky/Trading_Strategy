@@ -102,6 +102,8 @@ class Tracking(BaseModel):
     receipts: list[Fill]
     leader: bool = False
     candidate: bool = False
+    # 未标记的旧客户端保持原排单顺序。已出计划的收盘日也必须保护。
+    expiry_after: str | None = None
 
 
 @router.post("/follow")
@@ -117,13 +119,16 @@ def tracking(account: Tracking, response: Response) -> dict:
         raise HTTPException(422, "预算应为 1 至 10 亿之间的整数元")
     if account.mode == "simulation" and account.receipts:
         raise HTTPException(422, "模拟账不能混入个人回单")
+    cutoff = account.expiry_after
+    if cutoff is not None and (not account.candidate or cutoff < account.start_date or cutoff not in r.book["dates"]):
+        raise HTTPException(422, "续单规则切换日必须为 R32-I 账户已覆盖的交易日")
     fills = [Receipt(**vars(x)) for x in account.receipts] if account.mode == "confirmed" else None
     try:
-        result, awaiting = follow(r, account.start_date, account.budget, fills)
+        result, awaiting = follow(r, account.start_date, account.budget, fills, expiry_after=cutoff)
         reference = None
         if fills is not None:
             # 只对照同起点、同截止日的净值，未核对期间不引入模拟盈亏。
-            simulation, _ = follow(result, account.start_date, account.budget)
+            simulation, _ = follow(result, account.start_date, account.budget, expiry_after=cutoff)
             reference = simulation.book["ledger"][-1]["value"]
         recommendation = plan(result, clock)
         if awaiting:
@@ -134,6 +139,7 @@ def tracking(account: Tracking, response: Response) -> dict:
             "observed": summary["observed"],
             "reference": reference,
             "mode": account.mode,
+            "expiry_after": cutoff,
             "awaiting": awaiting,
             "market_date": account.asof,
         }

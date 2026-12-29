@@ -16,7 +16,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _tmp_bottom_cross import CACHE, build_norm, detect_episodes
 from _tmp_bottom_v2 import load_extra, run2
 from base.config import ETFS
-from mabuy import fetch as mf
 
 PARTS = "/tmp/bottom_cross_parts"
 
@@ -48,13 +47,12 @@ def fetch_divs_sina(code: str, market: str) -> list[tuple[str, float]]:
     return rows
 
 
-def build_tr(code: str, market: str, start: str) -> dict[str, float]:
-    """自建全收益: raw + 新浪分红再投资 + 折算还原(qfq 同日收益差>30% 且
-    价格水平持久台阶才判折算; 孤立尖峰=坏tick剔除)。"""
-    pf = f"{PARTS}/tr_{code}.json"
-    if os.path.exists(pf):
-        with open(pf, encoding="utf-8") as f:
-            return json.load(f)
+def _legacy_prices(code: str, market: str, start: str, pf: str) -> tuple[list[dict], dict[str, float]]:
+    # 已归档的行情模块只在缺少历史快照时需要，不阻塞离线重放。
+    try:
+        from mabuy import fetch as mf
+    except ModuleNotFoundError as exc:
+        raise RuntimeError(f"缺少 {pf}，请提供旧寻底研究快照或原版 mabuy 行情模块") from exc
     symbol = f"{market}{code}"
     end = time.strftime("%Y-%m-%d")
     raw = mf.fetch_tencent(symbol, "bfq", start, end)
@@ -62,6 +60,17 @@ def build_tr(code: str, market: str, start: str) -> dict[str, float]:
         raise RuntimeError(f"{code} 腾讯 raw 为空")
     qfq = mf.fetch_tencent(symbol, "qfq", start, end)
     qmap = {q["date"]: q["close"] for q in qfq}
+    return raw, qmap
+
+
+def build_tr(code: str, market: str, start: str) -> dict[str, float]:
+    """自建全收益: raw + 新浪分红再投资 + 折算还原(qfq 同日收益差>30% 且
+    价格水平持久台阶才判折算; 孤立尖峰=坏tick剔除)。"""
+    pf = f"{PARTS}/tr_{code}.json"
+    if os.path.exists(pf):
+        with open(pf, encoding="utf-8") as f:
+            return json.load(f)
+    raw, qmap = _legacy_prices(code, market, start, pf)
     splits: dict[str, float] = {}
     bad: set[int] = set()
     for i in range(1, len(raw)):

@@ -12,7 +12,11 @@ function read(storage: string) {
     const raw = localStorage.getItem(storage)
     if (!raw) return { shelf: empty, error: '' }
     const shelf: V10Shelf = JSON.parse(raw)
-    if (!Array.isArray(shelf.accounts) || !shelf.accounts.every(a => a?.id && typeof a.name === 'string'
+    if (typeof shelf.active !== 'string' || !Array.isArray(shelf.accounts)
+      || (shelf.active && !shelf.accounts.some(a => a.id === shelf.active))
+      || !shelf.accounts.every(a => a?.id && typeof a.name === 'string'
+      && (a.expiry_after === undefined || typeof a.expiry_after === 'string')
+      && accountKey(a.candidate ? 'R32-I' : a.leader ? 'R22' : 'V10') === storage && !(a.candidate && a.leader)
       && Number.isSafeInteger(a.budget) && Array.isArray(a.receipts)
       && ['simulation', 'confirmed'].includes(a.mode))) throw new Error()
     return { shelf, error: '' }
@@ -21,19 +25,27 @@ function read(storage: string) {
   }
 }
 
+export function hasPreviousAccounts(strategy: 'R22' | 'V10') {
+  return read(accountKey(strategy)).shelf.accounts.length > 0
+}
+
 function body(p: V10Profile, market: V10Overview) {
-  return { candidate: market.version === 'R32-I', leader: market.version === 'R22', budget: p.budget, start_date: p.start_date, mode: p.mode, asof: market.plan.asof,
+  return { expiry_after: p.expiry_after, candidate: market.version === 'R32-I', leader: market.version === 'R22', budget: p.budget, start_date: p.start_date, mode: p.mode, asof: market.plan.asof,
     receipts: p.mode === 'confirmed' ? p.receipts : [] }
 }
 
 async function replay(p: V10Profile, market: V10Overview) {
   const result = await fetchV10Follow(body(p, market))
+  if ((result.expiry_after ?? undefined) !== p.expiry_after || result.market_date !== market.plan.asof
+    || result.mode !== p.mode || result.initial !== p.budget || result.daily[0]?.date !== p.start_date) {
+    throw new Error('账户或续单规则与请求不一致，暂停跟投。请核对服务版本和账户。')
+  }
   if (result.version !== market.version) throw new Error('回单与策略版本不符，暂停跟投')
   return result
 }
 
 function key(p?: V10Profile, m?: V10Overview) {
-  return ['v10', 'follow', m?.version, p?.id, p?.revision, p?.mode, m?.plan.asof, m?.plan.blocked, m?.plan.next]
+  return ['v10', 'follow', m?.version, p?.id, p?.revision, p?.mode, p?.expiry_after, m?.plan.asof, m?.plan.blocked, m?.plan.next]
 }
 
 export function useV10Follow(strategy: V10Strategy, market?: V10Overview) {
@@ -41,7 +53,7 @@ export function useV10Follow(strategy: V10Strategy, market?: V10Overview) {
   const [stored, set] = useState(() => read(storage))
   const [failure, fail] = useState('')
   const { shelf } = stored
-  const selected = shelf.accounts.find(a => a.id === shelf.active)
+  const selected = shelf.accounts.find(a => a.id === shelf.active) ?? (strategy !== 'R32-I' ? shelf.accounts[0] : undefined)
   const client = useQueryClient()
   useEffect(() => {
     function changed(e: StorageEvent) {

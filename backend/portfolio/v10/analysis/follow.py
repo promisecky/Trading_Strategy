@@ -115,7 +115,16 @@ def _fill_day(
     return cursor
 
 
-def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tuple[dict, list[dict]]:
+def _expire_targets(state: State, index: int) -> None:
+    """2018-07-17 末次开盘成交后，残量不应再阻断收盘追加。expires 是最后允许排单的序号。"""
+    for code, target in list(state.active.items()):
+        if index > target.expires:
+            del state.active[code]
+
+
+def _recorded(
+    r: Replay, days: list[str], receipts: list[Receipt] | None, expiry_after: str | None
+) -> tuple[dict, list[dict]]:
     state = State(Book(Decimal(r.initial)), replace(TERMS, initial=r.initial), SESSIONS, economical=True)
     book = state.book
     pending: list[Ticket] = []
@@ -133,6 +142,8 @@ def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tup
         cursor = _fill_day(state, r, day, pending, orders, receipts, cursor)
         if isinstance(r, Candidate):
             extend_budget(state, r, pending, book.trades[first:], prior, i, credits)
+            if expiry_after is not None and day > expiry_after:
+                _expire_targets(state, i)
         ledger.append(_mark(book, r.assets, day))
         prepare(r, state, day, released)
         pending = _queue(state, r.assets, r.pool, day, i)
@@ -156,13 +167,15 @@ def _recorded(r: Replay, days: list[str], receipts: list[Receipt] | None) -> tup
     }, awaiting
 
 
-def follow(r: Replay, start_date: str, budget: int, receipts: list[Receipt] | None = None) -> tuple[Replay, list[dict]]:
-    """None 表示纯模拟。空列表表示新开的成交账，第一批委托等待用户核对。"""
+def follow(
+    r: Replay, start_date: str, budget: int, receipts: list[Receipt] | None = None, *, expiry_after: str | None = ""
+) -> tuple[Replay, list[dict]]:
+    """None 表示纯模拟。空回单列表会暂停核对。expiry_after 为空串时全程修正，None 保持旧账。"""
     if type(budget) is not int or budget <= 0 or start_date not in r.book["dates"]:
         raise ValueError("请选择已覆盖的收盘交易日和正整数预算")
     days = r.book["dates"][r.book["dates"].index(start_date) :]
     r = independent(replace(r, initial=budget))
-    b, awaiting = _recorded(r, days, receipts)
+    b, awaiting = _recorded(r, days, receipts, expiry_after)
     setup = replace(TERMS, initial=budget)
     if receipts is None:
         verify(

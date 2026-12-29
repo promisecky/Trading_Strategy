@@ -15,7 +15,7 @@ export const STRATEGY_NAV: NavItem[] = [
   { to: '/resonance', label: 'ETF 择时策略', match: ['/resonance', '/compare', '/portfolio'] },
   { to: '/quad', label: '四标的·估值趋势', match: ['/quad'] },
   { to: '/value', label: '价值回归·个股', match: ['/value'] },
-  { to: '/v10', label: 'ETF 组合·R32-I 等', match: ['/v10', '/bottom'] },
+  { to: '/v10', label: 'ETF 组合·R32-I', match: ['/v10', '/bottom'] },
   { to: '/grid', label: '网格·日K工作台', match: ['/grid'] },
   { to: '/pentad', label: 'Pentad·全天候策略', match: ['/pentad'] },
 ]

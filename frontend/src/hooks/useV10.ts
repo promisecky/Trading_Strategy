@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { V10Plan, V10Strategy } from '../api/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { estimateV10, fetchV10, fetchV10Bars, refreshV10 } from '../api/client'
+import { fetchV10, fetchV10Bars, refreshV10 } from '../api/client'
 
 const key = ['v10']
 export function useV10(strategy: V10Strategy) {
@@ -18,10 +18,6 @@ export function useV10(strategy: V10Strategy) {
     mutationFn: refreshV10, onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
   return { query, refresh }
-}
-
-export function useV10Estimate() {
-  return useMutation({ mutationFn: estimateV10, gcTime: 0 })
 }
 
 export function useV10Bars(code: string, date: string) {

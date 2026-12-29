@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { V10Overview, V10Strategy } from '../api/types'
 import { useFollowRefresh, useV10 } from '../hooks/useV10'
 import Accounts from '../components/v10/Accounts'
 import Positions from '../components/v10/Positions'
 import Receipts from '../components/v10/Receipts'
-import { useV10Follow } from '../hooks/useV10Follow'
+import { hasPreviousAccounts, useV10Follow } from '../hooks/useV10Follow'
 import Plan from '../components/v10/Plan'
 import Rules from '../components/v10/Rules'
 import { Performance, Analysis } from '../components/v10/Performance'
@@ -65,41 +66,37 @@ function BookView({ data, unavailable }: { data: V10Overview; unavailable: boole
   </>
 }
 
-export default function V10() {
-  const [strategy, set] = useState<V10Strategy>(() => {
-    try {
-      const choice = localStorage.getItem('portfolio.strategy')
-      if (choice === 'R32-I' || choice === 'V10' || choice === 'R22') return choice
-      if (JSON.parse(localStorage.getItem('portfolio.v10.accounts.1') || '{}').active) return 'V10'
-      if (localStorage.getItem('portfolio.r22.accounts.1')) return 'R22'
-      return 'R32-I'
-    } catch { return 'V10' }
-  })
-  function change(next: V10Strategy) {
-    try { localStorage.setItem('portfolio.strategy', next) } catch { /* 仍可临时切换 */ }
-    set(next)
-  }
-  return <Workspace key={strategy} strategy={strategy} change={change} />
+function PreviousBooks() {
+  const r22 = hasPreviousAccounts('R22')
+  const v10 = hasPreviousAccounts('V10')
+  if (!r22 && !v10) return null
+  return <div className="v-row notice">
+    <span>本机有旧跟投账本。持仓和回单仍在原账户，请勿按本页历史回测下单。</span>
+    {r22 && <Link className="link" to="/v10/accounts/r22">查看原 R22 跟投账本</Link>}
+    {v10 && <Link className="link" to="/v10/accounts/v10">查看原 V10 跟投账本</Link>}
+  </div>
 }
 
-function Workspace({ strategy, change }: { strategy: V10Strategy; change: (next: V10Strategy) => void }) {
+export default function V10({ archive }: { archive?: 'R22' | 'V10' }) {
+  const strategy = archive ?? 'R32-I'
+  return <Workspace key={strategy} strategy={strategy} />
+}
+
+function Workspace({ strategy }: { strategy: V10Strategy }) {
+  const archive = strategy !== 'R32-I'
   const { query, refresh } = useV10(strategy)
   const market = query.data
   const follow = useV10Follow(strategy, market)
   const { selected, busy, save } = follow
   const [adding, setAdding] = useState(false)
-  const data = selected ? follow.query.data : market
+  const data = selected ? follow.query.data : archive || follow.error ? undefined : market
   const bad = query.isError || refresh.isError
   useFollowRefresh(market?.plan, !!selected && !adding && !busy && !query.isError && !refresh.isPending, refresh.mutate)
   return <div className="v10">
     <header className="v-row">
-      <h1>ETF 组合</h1>
-      <div className="seg">
-        <button disabled={busy || adding} aria-pressed={strategy === 'R32-I'} onClick={() => change('R32-I')}>国债防守 · R32-I 候选</button>
-        <button disabled={busy || adding} aria-pressed={strategy === 'R22'} onClick={() => change('R22')}>双宽基＋黄金 · R22</button>
-        <button disabled={busy || adding} aria-pressed={strategy === 'V10'} onClick={() => change('V10')}>五基金 · V10</button>
-      </div>
-      {market && !selected && <span>模拟回测 {market.daily[0].date} — {market.plan.asof} · {num(market.daily.length, 0)} 个交易日</span>}
+      <h1>{archive ? '原跟投账本 · ' + strategy : 'ETF 组合 · R32-I 国债防守'}</h1>
+      {archive && <Link className="link" to="/v10">返回 ETF 组合</Link>}
+      {market && !archive && !selected && <span>模拟回测 {market.daily[0].date} — {market.plan.asof} · {num(market.daily.length, 0)} 个交易日</span>}
       <div className="v-row right">
         {market && <span className={bad || market.plan.blocked ? 'warn' : 'fresh'}>● 数据截至 {market.plan.asof}</span>}
         <button className="primary" disabled={busy || refresh.isPending || query.isFetching} onClick={() => refresh.mutate()}>
@@ -109,18 +106,22 @@ function Workspace({ strategy, change }: { strategy: V10Strategy; change: (next:
     <div className="notes">
       <span>交易日自动更新 · 北京时间 08:50、16:50、19:50、21:50、23:50 · 服务启动补查</span>
       {market?.update?.at && <span className={market.update.failed ? 'warn' : ''}> 最近检查 {market.update.at.slice(5, 16).replace('T', ' ')} {market.update.message}</span>}
-      {strategy !== 'V10' && <p>{strategy} 独立记账，已有账户请切回原版本。主仓和追加仓分列，＋表示同一基金的追加批次，下单使用六位代码。请按实际成交分别核对。</p>}
+      {archive && <p>仅供原账户核对和跟投。此处数据与 R32-I 分开保存，委托请勿合并。</p>}
+      {strategy !== 'V10' && <p>主仓和追加仓分列，＋表示同一基金的追加批次，下单使用六位代码。请按实际成交分别核对。</p>}
     </div>
+    {!archive && !adding && !busy && <PreviousBooks />}
     {query.isPending && <p className="notes">核验行情、回放组合交易中…</p>}
     {bad && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}
       <button className="link" onClick={() => query.refetch()}>重新读取</button></p>}
     {refresh.isSuccess && <p role="status" className="fresh">{refresh.data.message}</p>}
-    {market && <Accounts market={market} {...follow} adding={adding} toggle={setAdding} />}
+    {market && <Accounts market={market} {...follow} adding={adding} toggle={setAdding}
+      canActivate={!bad && !market.plan.blocked && !refresh.isPending && !query.isFetching && !follow.query.isFetching
+        && !follow.error && data?.mode === 'confirmed' && !data.awaiting?.length && !data.plan.blocked} />}
     {follow.error && <p role="alert" className="notice">{follow.error}</p>}
     {!adding && selected && follow.query.isPending && <p className="notes">重放独立账户…</p>}
     {!adding && data && <>
       {!!data.awaiting?.length && selected &&
-        <Receipts key={selected.id + selected.revision + data.awaiting[0].date} data={data} profile={selected} save={save} busy={busy || bad} />}
+        <Receipts key={selected.id + selected.revision + data.awaiting[0].date} data={data} profile={selected} save={save} busy={busy || bad || refresh.isPending || follow.query.isError} />}
       <BookView key={(selected?.id || 'base') + data.mode} data={data}
         unavailable={bad || busy || refresh.isPending || follow.query.isError} />
     </>}
