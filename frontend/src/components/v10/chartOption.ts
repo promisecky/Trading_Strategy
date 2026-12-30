@@ -7,7 +7,7 @@ const axes = (dates: string[], start: number, end: number) => ({
   axisPointer: { link: [{ xAxisIndex: 'all' }] },
   tooltip: { trigger: 'axis', confine: true, backgroundColor: '#101b2f', borderColor: '#344460',
     textStyle: { color: '#e1eaf7', fontSize: 12 }, axisPointer: { type: 'cross' } },
-  grid: [{ left: 66, right: 20, top: 16, height: '56%' }, { left: 66, right: 20, top: '63%', bottom: 62 }],
+  grid: [{ left: 66, right: 20, top: 16, height: '53%' }, { left: 66, right: 20, top: '63%', bottom: 62 }],
   xAxis: [0, 1].map(gridIndex => ({ type: 'category', data: dates, gridIndex, axisLine: { show: false },
     axisLabel: { show: !!gridIndex, color: '#91a4be', hideOverlap: true }, axisTick: { show: false } })),
   yAxis: [0, 1].map(gridIndex => ({ type: 'value', scale: !gridIndex, gridIndex,
@@ -31,7 +31,12 @@ export function performanceOption(days: V10Day[], exposure: boolean) {
   const dd = days.map(d => (d.nav / (peak = Math.max(peak, d.nav)) - 1) * 100)
   const option = {
     ...root,
-    yAxis: root.yAxis.map(y => ({ ...y, axisLabel: { ...y.axisLabel, formatter: '{value}%' } })),
+    yAxis: root.yAxis.map(y => ({
+      ...y,
+      // 避免全期收益近 400% 时，轻微负值被自动扩展到 -100% 的刻度。
+      ...(y.gridIndex ? {} : { min: ({ min }: { min: number }) => Math.floor(min) }),
+      axisLabel: { ...y.axisLabel, formatter: '{value}%' },
+    })),
     tooltip: { ...root.tooltip, formatter: (rows: { axisValue: string }[]) => {
       const i = dates.indexOf(rows[0]?.axisValue)
       const d = days[i]
@@ -60,7 +65,7 @@ function average(items: V10Bar[], period: number) {
 export function candleOption(items: V10Bar[], orders: V10Order[], date: string, span: number) {
   const dates = items.map(d => d.date)
   const i = dates.indexOf(date)
-  const end = i < 0 ? items.length - 1 : Math.min(items.length - 1, i + Math.floor(span / 3))
+  const end = i < 0 ? items.length - 1 : Math.min(items.length - 1, Math.max(span - 1, i + Math.floor(span / 3)))
   const root = axes(dates, Math.max(0, end - span + 1), end)
   const ma = [20, 60, 200].map(n => average(items, n))
   const points = orders.filter(t => t.price).map(t => ({
@@ -75,7 +80,7 @@ export function candleOption(items: V10Bar[], orders: V10Order[], date: string, 
       return [x.date, '开 ' + num(x.open, 3) + '　收 ' + num(x.close, 3),
         '高 ' + num(x.high, 3) + '　低 ' + num(x.low, 3), '成交 ' + num(x.volume, 0) + ' 手',
         ...ma.map((m, n) => 'MA' + [20, 60, 200][n] + '　' + num(m[j], 3)),
-        x.upper ? '黄金轨道 ' + num(x.lower, 3) + ' – ' + num(x.upper, 3) : '',
+        x.upper ? '黄金轨道 ' + num(x.lower == null ? null : x.lower * x.close / x.adj, 3) + ' – ' + num(x.upper * x.close / x.adj, 3) : '',
         x.dps ? '除息 ' + x.dps + ' 元/份' : '', x.split ? '折算比例 ' + x.split : '',
         ...orders.filter(t => t.date === x.date).map(t =>
           side[t.action] + ' ' + num(t.quantity, 0) + ' 份 · ' + (t.price ? num(t.price, 3) : '未成交')),
@@ -89,7 +94,7 @@ export function candleOption(items: V10Bar[], orders: V10Order[], date: string, 
           lineStyle: { color: '#c3d5ec' }, label: { show: false } } },
       ...ma.map((m, n) => line('MA' + [20, 60, 200][n], m, ['#fbbf24', blue, '#c4a1fb'][n])),
       ...(['upper', 'lower'] as const).map(k => line(k, items.map(x => x[k] ? x[k] * x.close / x.adj : null), teal, 0, 1)),
-      { type: 'bar', name: '成交手数', xAxisIndex: 1, yAxisIndex: 1, data: items.map(x => ({
+      { type: 'bar', name: '成交量（万手）', xAxisIndex: 1, yAxisIndex: 1, data: items.map(x => ({
         value: x.volume / 10000, itemStyle: { color: x.close >= x.open ? red : green, opacity: 0.6 },
       })) },
     ],

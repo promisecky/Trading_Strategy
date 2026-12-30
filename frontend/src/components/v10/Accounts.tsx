@@ -26,16 +26,23 @@ function Setup({ market, save, busy, close }: V10Controls & { close: () => void 
     } catch { /* 由统一错误栏显示，保留输入 */ }
   }
   return <form className="setup" onSubmit={e => { e.preventDefault(); void create() }}>
-    <div className="v-row">
+    <div className="v-row setup-fields">
       <label>账户名（选填）<input maxLength={24} value={title} onChange={e => setTitle(e.target.value)} placeholder="我的基金账户" /></label>
       <label>从哪天晚上开始<input type="date" value={date} min={daily[0].date} max={end} onChange={e => setDate(e.target.value)} /></label>
       <label>现金预算（整数元）<input inputMode="numeric" value={cash} onChange={e => setCash(e.target.value)} /></label>
       <button type="button" className="link" onClick={() => setDate(plan.asof)}>最近收盘</button>
+    </div>
+    {valid ? <p role="status" className="fresh setup-status">
+      <strong>{start === plan.asof ? '成交账' : '同步模拟'}</strong>
+      <span>初始现金 {num(budget)} 元 · 空仓</span>
+      <span>{start} 收盘起算</span>
+      <span>最早可执行日 {first}</span>
+    </p>
+      : <p className="warn setup-status">请选择有效日期，预算须在 1 元至 10 亿元之间。</p>}
+    <div className="v-row setup-actions">
       <button className="primary" disabled={!valid || busy}>{busy ? '正在核对…' : '确认建账'}</button>
       <button type="button" onClick={close} disabled={busy}>取消</button>
     </div>
-    {valid ? <p className="fresh">初始现金 {num(budget)} 元 · 0 持仓 · 按 {start} 收盘起算 · 最早可执行日 {first}</p>
-      : <p className="warn">请选择有效日期，预算须在 1 元至 10 亿元之间。</p>}
     <p>休市日取最近一次已收盘行情。开账前的交易不计入持仓。选历史日期会先展示同步模拟，选最近收盘会先展示成交账。</p>
     <p>预算和回单只保存在当前浏览器，计算时会发往本系统。清理浏览器或换设备前请备份。新建不会覆盖已有账户。跟投页可见时会自动尝试补齐收盘行情。</p>
     <Restore market={market} save={save} busy={busy} close={close} />
@@ -56,7 +63,7 @@ function Restore({ market, save, busy, close }: Pick<V10Controls, 'market' | 'sa
     } catch { show('备份未导入，请检查策略版本、文件和行情覆盖范围。原账户已保留。') }
   }
   return <>
-    <label className="link restore">导入跟投备份<input type="file" hidden accept=".json" disabled={busy}
+    <label className="link restore">导入跟投备份<input type="file" className="sr-only" accept=".json" disabled={busy}
       onChange={e => { void restore(e.target.files?.[0]); e.target.value = '' }} /></label>
     {error && <p role="alert" className="warn">{error}</p>}
   </>
@@ -66,13 +73,13 @@ function ExpiryUpdate({ account, save, asof, disabled }: {
   account: V10Profile; save: V10Controls['save']; asof: string; disabled: boolean
 }) {
   if (account.expiry_after) return account.expiry_after === account.start_date ? null
-    : <p>已启用续单修正 · 保留 {account.expiry_after} 收盘及以前的计划</p>
+    : <p className="expiry">已启用续单修正 · 保留 {account.expiry_after} 收盘及以前的计划</p>
   function activate() {
     if (window.confirm('保留截至 ' + asof + ' 收盘已生成的计划，从下个交易日收盘开始清理过期续单。建议先备份，确认启用？')) {
       void save({ ...account, expiry_after: asof }).catch(() => {})
     }
   }
-  return <p className="v-row">
+  return <p className="v-row expiry">
     <span>原账户沿用原排单顺序。修正后，过期主仓余量不再阻止当晚追加。请在行情齐全、成交账核对完成后启用。</span>
     <button disabled={disabled} onClick={activate}>启用续单修正</button>
   </p>
@@ -106,7 +113,7 @@ export default function Accounts(props: V10Controls & { canActivate: boolean; ad
           else toggle(true)
         }}>我的跟投</button>
       </div>}
-      {a ? <>
+      {adding ? <strong>新建独立账户</strong> : a ? <>
         <select aria-label="切换跟投账户" value={a.id} disabled={busy} onChange={e => choose(e.target.value)}>
           {shelf.accounts.map(x => <option key={x.id} value={x.id}>{x.name} · {num(x.budget, 0)} 元</option>)}
         </select>
@@ -118,8 +125,8 @@ export default function Accounts(props: V10Controls & { canActivate: boolean; ad
         </div>
         <button className="link" disabled={busy} onClick={() => backup(a)}>备份</button>
       </> : archive ? <span>本机没有可用的原账本，请导入同版本备份。</span> : <span>历史账户从 {props.market.daily[0].date} 起连续运行。跟投从自选日期和现金预算开始。</span>}
-      {archive ? <Restore market={props.market} save={save} busy={busy} /> : <button className={'primary' + (a ? '' : ' right')} disabled={busy} onClick={() => toggle(!adding)}>
-        {adding ? '收起' : a || shelf.accounts.length ? '新建跟投' : '从现金开始跟投'}</button>}
+      {!adding && (archive ? <Restore market={props.market} save={save} busy={busy} /> : <button className={'primary' + (a ? '' : ' right')} disabled={busy} onClick={() => toggle(!adding)}>
+        {a || shelf.accounts.length ? '新建跟投' : '从现金开始跟投'}</button>)}
     </div>
     {!archive && a && !adding && <ExpiryUpdate account={a} save={save} asof={props.market.plan.asof}
       disabled={!props.canActivate || busy} />}

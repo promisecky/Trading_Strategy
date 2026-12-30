@@ -18,6 +18,7 @@ function invalid(t: V10Ticket, draft: V10Draft) {
     return '均价须在当日最低与最高价之间，最多八位小数。'
   if (t.side === 'BUY' && Number(price) > t.limit) return '请核对买入保护价和成交均价。'
   if (!/^\d+(\.\d{1,2})?$/.test(fee)) return '填写实际费用，最多两位小数。'
+  if (Number(fee) >= Number(price) * Number(qty)) return '费用不能达到或超过成交金额。'
   return ''
 }
 
@@ -25,6 +26,7 @@ export default function Receipts({ data, profile, save, busy }: {
   data: V10Overview; profile: V10Profile; save: V10Save; busy: boolean
 }) {
   const orders = data.awaiting ?? []
+  const [failure, fail] = useState('')
   const [values, set] = useState<Record<string, V10Draft>>({})
   const ready = orders.filter(t => !invalid(t, values[t.code] ?? blank)).length
   const incomplete = ready !== orders.length
@@ -37,7 +39,11 @@ export default function Receipts({ data, profile, save, busy }: {
     </div>
     <form onSubmit={e => {
       e.preventDefault()
-      if (!incomplete && !busy) void save({ ...profile, receipts: profile.receipts.concat(fills) }).catch(() => {})
+      if (incomplete || busy) return
+      fail('')
+      void save({ ...profile, receipts: profile.receipts.concat(fills) }).catch(() => {
+        fail('回单未保存。请核对输入和页面上方的错误提示，再重新提交。')
+      })
     }}>
       <p>请按券商成交回单录入。未下单或没有成交请明确勾选未成交，下一日的资金与仓位将根据你的记录重算。</p>
       {orders.map((t, i) => {
@@ -47,13 +53,14 @@ export default function Receipts({ data, profile, save, busy }: {
         const edit = (fields: Partial<V10Draft>) => set({ ...values, [t.code]: { ...x, ...fields } })
         return <fieldset disabled={busy} key={t.code}>
           <div className="v-row">
+            <span className="check-no">第 {i+1} 笔</span>
             <strong>{data.names[t.code]} · {t.code.slice(0, 6)}</strong>
             <b className={t.side === 'BUY' ? 'gain' : 'loss'}>{side[t.side]} {num(t.ordered, 0)} 份</b>
             {t.limit > 0 && <span>上限 {num(t.limit, 3)} 元</span>}
             <span>开盘 {num(t.open, 3)} · 日内 {num(t.low, 3)} 至 {num(t.high, 3)}</span>
           </div>
           <p>信号日 {t.origin} · {t.reason}</p>
-          <div className="v-row">
+          <div className="v-row receipt-inputs">
             <label className="miss"><input type="checkbox" checked={x.missed}
               onChange={e => edit({ missed: e.target.checked })} /> 未成交</label>
             <label>成交份数<input disabled={x.missed} inputMode="numeric" value={x.qty} onChange={e => edit({ qty: e.target.value })} /></label>
@@ -66,9 +73,12 @@ export default function Receipts({ data, profile, save, busy }: {
             num(f.quantity * f.price + (t.side === 'BUY' ? f.fee : -f.fee)) + ' 元')}</p>
         </fieldset>
       })}
-      {!incomplete && <p className="fresh">成交 {fills.filter(x => x.quantity > 0).length} 笔 · 未成交 {fills.filter(x => !x.quantity).length} 笔 ·
+      {failure && <p role="alert" className="warn">{failure}</p>}
+      <div className="receipt-actions">
+      {incomplete ? <span>还有 {orders.length - ready} 笔待填写</span> : <p className="fresh">成交 {fills.filter(x => x.quantity > 0).length} 笔 · 未成交 {fills.filter(x => !x.quantity).length} 笔 ·
         本批现金净变化 {num(fills.reduce((sum, x) => sum + (x.side === 'BUY' ? -1 : 1) * x.quantity * x.price - x.fee, 0))} 元（含费用）</p>}
       <button className="primary" disabled={busy || incomplete}>{busy ? '核对中…' : '确认当日回单并重算'}</button>
+      </div>
     </form>
   </section>
 }

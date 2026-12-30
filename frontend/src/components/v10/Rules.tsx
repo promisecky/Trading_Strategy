@@ -26,12 +26,13 @@ export default function Rules({ data }: { data: V10Overview }) {
   ] : rules
   return <section>
     <div className="head v-row"><h2>入场和退出</h2><span>{data.version} · 仅境内场内基金</span></div>
-    <div className="scroll"><table><thead><tr><th>标的</th><th>入场上限</th><th>本期入场预算</th><th className="explain">判定条件</th></tr></thead>
+    <div className="scroll records rule-grid"><table><thead><tr><th>标的</th><th>入场上限</th><th>模型预算参考</th><th className="explain">判定条件</th></tr></thead>
       <tbody>{active.map(([c, cap, text]) => <tr key={c}>
-        <td>{data.names[c]}<small>{c}</small></td><td>{cap}</td>
-        <td>{pct(data.plan.rows.find(r => r.code === c)?.budget)}</td><td className="explain">{text}</td>
+        <td data-label="标的">{data.names[c]}<small>{c.slice(0, 6)}</small></td><td data-label="入场上限">{cap}</td>
+        <td data-label="模型预算参考">{pct(data.plan.rows.find(r => r.code === c)?.budget)}</td><td data-label="判定条件" className="explain">{text}</td>
       </tr>)}</tbody></table></div>
     <div className="notes prose">
+      <p>模型预算参考是信号对应的仓位比例，未触发时不代表应买入。实际委托请以成交账在「次日计划」中列出的份数为准。</p>
       <h2>收盘后怎样核单</h2>
       <p>① 后端按交易日自动检查行情，跟投页可见时额外补缺，也可点更新行情。先核实收盘日和计划执行日。用上一交易日的份额与融资、当日成交额和价格生成信号。数据缺失、日历不全或过期时暂停显示计划。</p>
       <p>② {candidate && '新建跟投，输入起算日与现金预算。'}每天收盘更新后核对上一批成交。同步模拟和成交账分别计算，成交账未核对前暂停计划。主仓权益预算上限再乘以 30% 除以近六十日年化波动率，系数最多为 1。预算仅用于新增入场，不能当成目标持仓。</p>

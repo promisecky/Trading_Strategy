@@ -90,6 +90,8 @@
   .v10 td, .v10 th { padding: 9px }
   .v10 td:first-child, .v10 th:first-child { padding-left: 10px }
 
+}
+@container book (max-width: 980px) {
   .v10 .ticket table, .v10 .ticket tbody { display: block }
   .v10 .ticket thead { display: none }
   .v10 .ticket tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; border-bottom: 1px solid var(--line) }
@@ -108,7 +110,9 @@
 .v10 .interval { margin: 4px 0 13px; font-size: 13px }
 .v10 .setup input { width: 158px; color-scheme: dark }
 .v10 .setup .restore { display: inline-block; cursor: pointer; margin-top: 6px }
-.v10 .setup .restore input { display: none }
+.v10 .restore { cursor: pointer }
+.v10 .restore:focus-within { outline: 2px solid #38bdf8 }
+.v10 .restore input.sr-only { width: 1px; height: 1px; padding: 0; border: 0 }
 .v10 .accounts select { max-width: 100% }
 .v10 .personal b { font-size: clamp(16px, 1.25vw, 24px); overflow-wrap: anywhere }
 .v10 .reconcile { border: 1px solid #6d5230 }
@@ -130,4 +134,12 @@
   .v10 .setup input { width: 145px }
   .v10 .execution { margin: 10px; padding: 10px }
   .v10 .kpis>div { overflow-wrap: anywhere }
+}
+
+@container book (min-width: 610px) and (max-width: 980px) {
+  .v10 .ticket tr { grid-template-columns: repeat(4,minmax(0,1fr)); padding-inline: 14px }
+  .v10 .ticket td:nth-child(3) { grid-area: auto; text-align:left }
+  .v10 .ticket td.explain { grid-column:1/-1; line-height:1.7 }
+  .v10 .ticket tr:nth-child(even) { background:#0b1525 }
+  .v10 .ticket small { display:block; margin-left:0 }
 }

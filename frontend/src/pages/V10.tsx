@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type { V10Overview, V10Strategy } from '../api/types'
+import type { V10Overview, V10Profile, V10Save, V10Strategy } from '../api/types'
 import { useFollowRefresh, useV10 } from '../hooks/useV10'
 import Accounts from '../components/v10/Accounts'
 import Positions from '../components/v10/Positions'
@@ -12,6 +12,7 @@ import { Performance, Analysis } from '../components/v10/Performance'
 import { Candles, History } from '../components/v10/History'
 import { num, pct, rate, tone, wan } from '../components/v10/format'
 import '../components/v10/workbench.css'
+import '../components/v10/display.css'
 
 const pages = ['次日计划', '回测分析', '标的 K 线', '交易明细', '策略说明']
 function Summary({ data }: { data: V10Overview }) {
@@ -30,40 +31,87 @@ function Summary({ data }: { data: V10Overview }) {
     <div key={title}><span>{title}</span><b className={color}>{value}</b><span>{more}</span></div>)}</div>
 }
 
-function BookView({ data, unavailable }: { data: V10Overview; unavailable: boolean }) {
-  const [page, select] = useState(0)
+function BookView({ data, unavailable, account, save, busy }: {
+  data: V10Overview; unavailable: boolean; account?: V10Profile; save: V10Save; busy: boolean
+}) {
+  const [page, select] = useState(data.mode ? 0 : 1)
+  const [savedDay, setSavedDay] = useState('')
+  const [returnable, allowReturn] = useState(false)
+  const nav = useRef<HTMLElement>(null)
+  const origin = useRef<HTMLElement | null>(null)
+  function openTab(next: number) {
+    const back = next === 3 && returnable
+    if (next !== 2) allowReturn(false)
+    select(next)
+    requestAnimationFrame(() => {
+      const target = origin.current
+      if (back && target?.isConnected) {
+        target.scrollIntoView({ block: 'center', inline: 'nearest' })
+        target.focus({ preventScroll: true })
+      } else nav.current?.scrollIntoView({ block: 'start' })
+    })
+  }
   const [focus, set] = useState({ code: '512100', date: '' })
   function inspect(code: string, date = '') {
     set({ code, date })
-    select(2)
-    window.scrollTo({ top: 0 })
+    if (page === 3) {
+      allowReturn(true)
+    }
+    openTab(2)
   }
   const last = data.daily[data.daily.length - 1]
   const previous = data.daily[data.daily.length - 2]
   const personal = data.mode === 'confirmed'
-  const plan = !data.awaiting?.length && page === 0 && <Plan data={data} inspect={inspect} unavailable={unavailable} />
+  const pending = data.awaiting?.length ?? 0
+  const savedCount = savedDay && account ? account.receipts.filter(r => r.date === savedDay).length : 0
+  async function confirm(profile: V10Profile) {
+    setSavedDay('')
+    await save(profile)
+    setSavedDay(profile.receipts[profile.receipts.length - 1].date)
+    openTab(0)
+  }
   const change = last.value - (previous?.value ?? data.initial)
   return <>
-    {!personal && <Summary data={data} />}
-    <nav>{pages.map((t, i) => <button key={t} aria-pressed={i === page} onClick={() => select(i)}>
-      {data.mode && i === 1 ? '账户分析' : t}</button>)}</nav>
-    {plan}
-    {data.mode && <div className="v-row interval">
+    <nav ref={nav} aria-label="组合工作台">
+      {data.mode && <div className="active-book">
+        <b className={personal ? 'fresh' : 'warn'}>{personal ? '成交账' : '同步模拟'}</b>
+        <span title={account?.name}>{account?.name}</span><time dateTime={last.date}>{personal ? '记账至' : '模拟至'} {last.date}</time>
+      </div>}
+      {pages.map((t, i) => <button key={t} aria-pressed={i === page} onClick={() => openTab(i)}>
+      {i === 0 && pending ? '核对回单' : data.mode && i === 1 ? '账户分析' : t}</button>)}</nav>
+    {pending > 0 && page !== 0 && <p className="notice">
+      {data.awaiting?.[0].date} 有 {pending} 笔委托待核对，当前仅展示截至 {last.date} 的账本。
+      <button className="link" onClick={() => openTab(0)}>继续核对</button>
+    </p>}
+    {page === 0 && !personal && <Summary data={data} />}
+    {page === 0 && savedCount > 0 && <p className="saved-batch" role="status">
+      已保存 {savedDay} 的 {savedCount} 笔回单，账本已重算。
+    </p>}
+    {pending > 0 && account && data.awaiting ? <div hidden={page !== 0}>
+      <Receipts key={account.id + account.revision + data.awaiting[0].date} data={data} profile={account}
+        save={confirm} busy={busy} />
+    </div> : page === 0 && <Plan data={data} inspect={inspect} unavailable={unavailable} />}
+    {page <= 1 && data.mode && <div className="v-row interval">
       <strong>{data.mode === 'confirmed' ? '成交账' : '同步模拟'} · {data.daily[0].date} 至 {last.date}</strong>
       <span>{data.daily.length} 个交易日</span>
       <span>当日盈亏 <b className={tone(change)}>{num(change)} 元</b></span>
       <span>现金 {num(last.cash)}</span><span>应收 {num(last.receivable)}</span>
       <span>{new Set(Object.keys(last.units).map(c => c.slice(0, 6))).size} 只基金 · {Object.keys(last.units).length} 个批次</span>
     </div>}
-    {personal && <Summary data={data} />}
-    {page <= 1 && <Positions data={data} inspect={inspect} />}
+    {(page === 1 || (page === 0 && personal)) && <Summary data={data} />}
+    {page === 0 && <Positions data={data} inspect={inspect} />}
     {page === 0 && <Performance data={data} />}
     {page === 1 && <Analysis data={data} inspect={inspect} />}
     {page === 2 && <>
+      {returnable && <button className="link return-row" onClick={() => openTab(3)}>← 返回交易明细</button>}
       <Candles {...focus} data={data} inspect={inspect} />
-      <History focus={focus.code} data={data} inspect={inspect} />
+      <History key={focus.code} focus={focus.code} data={data} inspect={inspect} />
     </>}
-    {page === 3 && <History data={data} inspect={inspect} />}
+    {(page === 3 || returnable) && <div hidden={page !== 3} onClickCapture={event => {
+      if (event.target instanceof HTMLElement) origin.current = event.target.closest('tbody button')
+    }}>
+      <History data={data} inspect={inspect} />
+    </div>}
     {page === 4 && <Rules data={data} />}
     <footer>模拟已扣交易费，未计市场冲击。成交账依据个人回单及模型分红规则估值，请与券商核对。系统不会自动下单。</footer>
   </>
@@ -125,11 +173,8 @@ function Workspace({ strategy }: { strategy: V10Strategy }) {
     {!archive && !!selected && !adding && !busy && <PreviousBooks compact />}
     {follow.error && <p role="alert" className="notice">{follow.error}</p>}
     {!adding && selected && follow.query.isPending && <p className="notes">重放独立账户…</p>}
-    {!adding && data && <>
-      {!!data.awaiting?.length && selected &&
-        <Receipts key={selected.id + selected.revision + data.awaiting[0].date} data={data} profile={selected} save={save} busy={busy || bad || refresh.isPending || follow.query.isError} />}
-      <BookView key={(selected?.id || 'base') + data.mode} data={data}
-        unavailable={bad || busy || refresh.isPending || follow.query.isError || !!follow.error} />
-    </>}
+    {!adding && data && <BookView key={(selected?.id || 'base') + data.mode} data={data} account={selected}
+      save={save} busy={busy || bad || refresh.isPending || follow.query.isError}
+      unavailable={bad || busy || refresh.isPending || follow.query.isError || !!follow.error} />}
   </div>
 }

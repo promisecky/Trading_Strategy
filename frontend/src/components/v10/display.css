@@ -1,0 +1,152 @@
+.v10 { container: book / inline-size }
+.v10 nav {
+  position: sticky; top: 0; z-index: 5; scroll-margin-top: 0;
+  background: #060d19; border: 1px solid #233046; border-radius: 10px;
+  padding: 4px; gap: 4px;
+}
+.v10 nav button { flex: 1; padding: 10px 6px; border: 0; border-radius: 6px; font-weight: 500 }
+.v10 nav button[aria-pressed=true] { color: #8bf3df; background: #113435; box-shadow: inset 0 0 0 1px #24625e }
+.v10 .return-row { padding: 0 4px 12px; font-size: 14px }
+.v10 .kpis > div { background: linear-gradient(145deg,#142237,#0f1929); min-width: 0 }
+.v10 .kpis span, .v10 .notes, .v10 .plot p, .v10 .head { color: #acbed5 }
+.v10 .plot-key { margin: 12px 0 0; font-size: 12px }
+.v10 .plot-key span { font-weight: 500 }
+.v10 .records th { z-index: 2 }
+.v10 .records th:first-child { z-index: 3 }
+.v10 .records td:first-child { z-index: 1 }
+.v10 .records tbody tr:hover td { background-color: #15263e }
+.v10 .records tbody tr:focus-within td { background-color: #142d3e }
+.v10 .records .link { padding: 3px 0 }
+.v10 .records small { display: block; color: #9eb4cd }
+.v10 .records .why summary { color: #b7d4fa; cursor: pointer }
+.v10 .records .why[open] summary { color: #73eddc; margin-bottom: 8px }
+.v10 .records .why[open] { min-width: 180px }
+.v10 .rule-grid .explain { min-width: 260px; line-height: 1.8 }
+.v10 .setup-actions { margin: 12px 0 6px }
+.v10 .accounts .primary, .v10 .seg button, .v10 select { min-height: 34px }
+.v10 .seg button[aria-pressed=true] { color: #f2f7ff; background: #284363 }
+.v10 .setup .restore { padding: 6px 0 }
+.v10 details summary:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px }
+@media (max-width: 767px) {
+  .v10 nav { top: 48px; scroll-margin-top: 48px; gap: 1px; padding: 3px; margin-bottom: 10px }
+  .v10 nav button { font-size: clamp(11px,3.2vw,14px); padding: 12px 1px; min-width: 0 }
+}
+@container book (max-width: 1100px) {
+  .v10 .records { max-height: none; overflow: visible }
+  .v10 .records table, .v10 .records tbody { display: block; width: 100% }
+  .v10 .records thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+  .v10 .records tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px;
+    padding: 14px; border-bottom: 1px solid #304058;
+  }
+  .v10 .records tr:nth-child(even) { background: #0b1525 }
+  .v10 .records td, .v10 .records td:first-child {
+    display: block; padding: 0; position: static; text-align: left; white-space: normal;
+    min-width: 0; border: none; overflow-wrap: anywhere; background: transparent;
+  }
+  .v10 .records td::before { content: attr(data-label); display: block; font-size: 12px; color: #a4b6ce; margin-bottom: 2px }
+  .v10 .records td:first-child { grid-column: 1/-1; font-size: 15px; font-weight: 600; color: #e2edff }
+  .v10 .records td:first-child::before { display: none }
+  .v10 .records small { display: inline; margin-left: 8px; font-weight: 400 }
+  .v10 .records td.explain { grid-column: 1/-1; font-size: 13px; line-height: 1.75 }
+  .v10 .records .why, .v10 .records .why[open] { min-width: 0; max-width: none }
+  .v10 .records .why summary { padding: 6px 0 }
+  .v10 .records .link { padding: 6px 0 }
+}
+@container book (min-width: 590px) and (max-width: 1100px) {
+  .v10 .records tr { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px 16px; padding: 14px 18px }
+  .v10 .records td:first-child { border-bottom: 1px solid #233046; padding-bottom: 6px }
+  .v10 .records td.explain { padding-top: 4px }
+  .v10 .records td.explain::before { display: none }
+  .v10 .records .link { padding: 0 }
+  .v10 .records .why summary { padding: 2px 0 }
+  .v10 .rule-grid tr { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .v10 .rule-grid td[data-label]::before { display:inline; padding-right: 10px }
+}
+@container book (max-width: 650px) {
+  .v10 .instruments { display: grid; width: 100%; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .v10 .setup-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px }
+  .v10 .setup-fields label:first-child { grid-column: 1/-1 }
+  .v10 .setup-fields input { min-width: 0; width: 100%; min-height: 40px }
+  .v10 .setup-fields .link { text-align: left }
+  .v10 .setup-actions button { min-height: 40px; flex: 1 }
+  .v10 .head select { max-width: 100% }
+  .v10 .exports { font-size: 12px }
+}
+
+.v10 nav { flex-wrap: wrap }
+.v10 .active-book {
+  flex: 0 0 100%; min-width: 0; display: flex; align-items: center; gap: 8px;
+  padding: 3px 6px 5px; font-size: 12px; color: #b7cce2;
+}
+.v10 .active-book span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.v10 .active-book time { margin-left: auto }
+.v10 .ledger-tools { gap: 10px }
+.v10 .ledger-tools select { font-variant-numeric: tabular-nums }
+.v10 .ledger-pages { padding: 8px 16px; border-block: 1px solid var(--line); background: #0c1727 }
+.v10 .ledger-pages button { padding: 8px 10px }
+.v10 .ledger-pages button:disabled { cursor: default; opacity: .45 }
+.v10 .ledger-area { scroll-margin-top: 100px }
+.v10 .active-book b, .v10 .active-book time { flex-shrink: 0 }
+.v10 .accounts .expiry { padding: 8px 16px; background: #142337; line-height: 1.6 }
+.v10 .accounts .expiry button { padding: 6px 12px; border: 1px solid #41607c; border-radius: 6px }
+.v10 .accounts .expiry button:disabled { cursor: not-allowed }
+.v10 .reconcile fieldset { min-width: 0 }
+.v10 .reconcile .check-no { color: #a0bbdb; font-size: 12px }
+.v10 .reconcile input:disabled { opacity: .45 }
+.v10 .reconcile .receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px }
+.v10 .setup .setup-status { padding: 8px 0; font-size: 14px }
+.v10 .setup-fields label { color: #cad8eb }
+.v10 .setup .setup-actions { margin-bottom: 6px }
+.v10 .active-book .warn { margin-inline: 4px }
+@container book (max-width: 650px) {
+  .v10 .ledger-area { scroll-margin-top: 146px }
+  .v10 .ledger-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .v10 .ledger-tools > span { grid-area: 1 / 2; text-align:right }
+  .v10 .ledger-tools .seg { grid-column:1/-1; width:100% }
+  .v10 .ledger-tools .seg button { flex:1 }
+  .v10 .ledger-tools select { min-width:0; width:100% }
+  .v10 .ledger-pages { justify-content:space-between; padding: 6px 10px; gap: 4px }
+  .v10 .ledger-pages .right { margin-left:0 }
+  .v10 .ledger-pages button { padding:8px 4px }
+  .v10 .accounts .head { display:grid; grid-template-columns:1fr auto; gap: 10px }
+  .v10 .accounts .head > span, .v10 .accounts .head select { grid-column:1/-1 }
+  .v10 .accounts .head > .primary { grid-column:2; grid-row:1; padding: 7px 9px }
+  .v10 .accounts .head > .seg { justify-self:start; margin:0 }
+  .v10 .accounts .head > .seg button { padding: 5px 7px }
+  .v10 .accounts .head > .link { min-height:36px }
+  .v10 .accounts select { width:100%; min-width:0 }
+  .v10 .reconcile .receipt-inputs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px }
+  .v10 .reconcile .receipt-inputs input:not([type=checkbox]) { width:100%; min-height:40px; font-size:16px }
+  .v10 .reconcile .receipt-inputs button { grid-row:1; grid-column:2; min-height:36px }
+  .v10 .reconcile .receipt-inputs label:nth-child(2) { grid-column:1/-1 }
+  .v10 .reconcile .receipt-actions button { width:100%; min-height:42px }
+  .v10 .reconcile fieldset { padding:12px }
+  .v10 .reconcile .head, .v10 .reconcile form { padding:12px }
+  .v10 .broker input { font-size:16px }
+  .v10 .personal b { font-size:clamp(13px,4.1cqw,18px) }
+}
+@container book (max-width: 370px) {
+  .v10 .ledger-pages span { width:100%; text-align:center }
+  .v10 .ledger-pages { justify-content:center }
+  .v10 .ledger-tools select { font-size:12px }
+}
+@container book (min-width: 651px) {
+  .v10 .ledger-pages .right { margin-left:auto }
+  .v10 .setup-fields button { min-height:36px }
+  .v10 .ledger-tools .right { margin-left:auto }
+}
+@container book (max-width: 610px) {
+  .v10 .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) }
+}
+@container book (min-width: 960px) and (max-width: 1140px) {
+  .v10 .personal { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
+
+
+.v10 .saved-batch { color: #8bf3df; padding: 12px 16px; background: #113435; border-radius: 8px; margin-bottom: 12px }
+.v10 .setup-status.fresh { display: flex; flex-wrap: wrap; gap: 3px 16px; align-items: center }
+.v10 .setup-status span, .v10 time { white-space: nowrap }
+.v10 .setup-status strong { color: #93c5fd }
+.v10 .reconcile .warn { margin-block: 4px }
+.v10 .reconcile input { scroll-margin-top: 154px }

@@ -60,7 +60,8 @@ export default function Plan(props: V10Props & { unavailable: boolean }) {
   const { plan } = props.data
   const expired = useExpired(plan.expires)
   const block = props.unavailable ? '正在核对行情或连接异常，暂停显示委托'
-    : plan.blocked || (!plan.next || plan.next <= plan.asof || plan.expected !== plan.asof || !plan.rows?.length
+    : plan.blocked || (!plan.next || !plan.expires || !Number.isFinite(Date.parse(plan.expires))
+      || plan.next <= plan.asof || plan.expected !== plan.asof || !plan.rows?.length
       || plan.cash == null || plan.reserved == null || !Number.isFinite(plan.cash + plan.reserved)
       || plan.reserved < 0 || plan.reserved > plan.cash + 0.001
       || plan.rows.some(x => x.quantity && (x.side === 'BUY' ? !x.price || x.price < 0 : x.side !== 'SELL'))
@@ -72,7 +73,9 @@ export default function Plan(props: V10Props & { unavailable: boolean }) {
       <h2>{block ? '次日计划暂停' : plan.next + ' 开盘计划'}</h2>
       {!block && <span>请提前核对 · 北京时间 09:20 至 09:25 不可撤单</span>}
     </div>
-    {block ? <p className="notice" role="alert">{block}。最近应有收盘日 {plan.expected ?? '未知'}，当前数据 {plan.asof}。可继续查看账本和历史记录。</p>
+    {block ? <p className="notice" role="alert">{block}。
+      {plan.expected !== plan.asof && <>应有行情 <time>{plan.expected ?? '未知'}</time>，实际截至 <time>{plan.asof}</time>。</>}
+      可继续查看账本和历史记录。</p>
       : <Tickets plan={plan} {...props} />}
   </section>
 }
