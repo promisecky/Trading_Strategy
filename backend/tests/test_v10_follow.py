@@ -102,11 +102,18 @@ def test_manual_wait_miss_partial_sell_and_fees(market: Replay) -> None:
     partial, retry = follow(market, START, CASH, [*fills, receipt(closing[0], 5000, "1.533")])
     assert partial.book["ledger"][-1]["units"] == {INCOME: 5000}
     assert retry[0]["side"] == "SELL" and retry[0]["ordered"] == 5000
+    partial_sale = report(partial)["orders"][-1]
+    assert partial_sale["quantity"] == 5000 and partial_sale["ordered"] == 10000
+    assert partial_sale["realized"]["profit"] == pytest.approx(407.5)
+    assert partial_sale["realized"]["return_pct"] == pytest.approx(100 * 407.5 / 7252.5)
     done, check = follow(market, START, CASH, [*fills, receipt(closing[0], 10000, "1.533")])
     assert check[0]["code"] == BOND and check[0]["date"] == "2026-07-27"
     assert done.book["ledger"][-1]["cash"] == 1000820
-    assert report(done)["cycles"][0]["profit"] == pytest.approx(820)
-    assert report(done)["summary"]["fees"] == 10
+    result = report(done)
+    assert result["cycles"][0]["profit"] == pytest.approx(820)
+    assert result["summary"]["fees"] == 10
+    assert result["orders"][-1]["realized"]["profit"] == pytest.approx(820)
+    assert result["orders"][-1]["realized"]["cost"] == pytest.approx(14505)
 
 
 def test_dividends_replay_and_full_reconciliation(market: Replay) -> None:

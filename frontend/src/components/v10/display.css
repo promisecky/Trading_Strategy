@@ -31,7 +31,7 @@
   .v10 nav { top: 48px; scroll-margin-top: 48px; gap: 1px; padding: 3px; margin-bottom: 10px }
   .v10 nav button { font-size: clamp(11px,3.2vw,14px); padding: 12px 1px; min-width: 0 }
 }
-@container book (max-width: 1100px) {
+@container book (max-width: 1180px) {
   .v10 .records { max-height: none; overflow: visible }
   .v10 .records table, .v10 .records tbody { display: block; width: 100% }
   .v10 .records thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
@@ -53,7 +53,7 @@
   .v10 .records .why summary { padding: 6px 0 }
   .v10 .records .link { padding: 6px 0 }
 }
-@container book (min-width: 590px) and (max-width: 1100px) {
+@container book (min-width: 590px) and (max-width: 1180px) {
   .v10 .records tr { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px 16px; padding: 14px 18px }
   .v10 .records td:first-child { border-bottom: 1px solid #233046; padding-bottom: 6px }
   .v10 .records td.explain { padding-top: 4px }
@@ -150,3 +150,10 @@
 .v10 .setup-status strong { color: #93c5fd }
 .v10 .reconcile .warn { margin-block: 4px }
 .v10 .reconcile input { scroll-margin-top: 154px }
+
+.v10 .sell-result > span { font-weight: 600 }
+.v10 .sell-result small { font-variant-numeric: tabular-nums }
+.v10 .sell-result small.gain { color: #fb7185 }
+.v10 .sell-result small.loss { color: #34d399 }
+.v10 .saved-batch .sell-result, .v10 .execution .sell-result { margin-inline: 4px }
+.v10 .saved-batch .sell-result small, .v10 .execution .sell-result small { display: inline; margin-left: 8px }

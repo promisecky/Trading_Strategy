@@ -3,6 +3,7 @@ import ReactECharts from 'echarts-for-react'
 import type { V10Props } from '../../api/types'
 import { useV10Bars } from '../../hooks/useV10'
 import { candleOption } from './chartOption'
+import SellResult from './SellResult'
 import { num, pct, side, tone } from './format'
 
 export function Candles({ data, inspect, code, date }: V10Props & { code: string; date: string }) {
@@ -41,6 +42,7 @@ export function Candles({ data, inspect, code, date }: V10Props & { code: string
           </div>
           {orders.filter(x => x.date === date || x.signal === date).map(x => <article className="execution" key={x.date}>
             <b>{side[x.action]} · {x.signal} 信号 → {x.date} {x.price ? num(x.quantity, 0) + ' 份 × ' + num(x.price, 3) + ' 元' : '未成交'}</b> {x.reason}
+            {x.realized && <div>本笔卖出盈亏 <SellResult result={x.realized} detailed /></div>}
             {x.details.map(text => <p key={text}>{text}</p>)}
           </article>)}
           <div className="v-row legend"><span className="warn">MA20</span><span className="blue">MA60</span>
@@ -100,7 +102,7 @@ export function History({ data, inspect, focus }: V10Props & { focus?: string })
       <div className="seg right">{['全部委托', '未成交', '持仓轮次'].map(t =>
         <button key={t} aria-pressed={mode === t} onClick={() => { select(t); jump(0) }}>{t}</button>)}</div>
     </div>
-    {!!count && <p className="notes">{mode === '持仓轮次' ? '按首次买入日归类，跨年持仓仍属于买入年。' : '按执行日从近到远，同日按账本顺序。展开触发条件查看依据。'}点击日期查看日 K，金额单位为元。</p>}
+    {!!count && <p className="notes">{mode === '持仓轮次' ? '按首次买入日归类，跨年持仓仍属于买入年。' : '按执行日从近到远，同日按账本顺序。展开触发条件查看依据。'}点击日期查看日 K，金额单位为元。{mode !== '持仓轮次' && ' 本笔卖出盈亏按批次分摊成本，计入双边费用与已确认分红权益。'}</p>}
     {pager}
     {!count ? <p className="notes" role="status">{mode === '未成交' ? '当前范围没有未成交委托。' : '当前范围尚无交易记录。'}</p> :
     <div className="scroll ledger records" key={code + mode + year + page}>{mode === '持仓轮次' ?
@@ -112,15 +114,16 @@ export function History({ data, inspect, focus }: V10Props & { focus?: string })
           <td data-label="买 / 卖笔数">{x.buys} / {x.sells}</td><td data-label="投入（元）">{num(x.cost)}</td><td data-label="盈亏（元）" className={tone(x.profit)}>{num(x.profit)}</td>
           <td data-label="收益率" className={tone(x.profit)}>{pct(x.return_pct)}</td><td data-label="十日回撤">{pct(x.mdd10)}</td><td data-label="波段次数">{x.waves.length}</td>
         </tr>)}</tbody></table> :
-      <table><thead><tr>{['标的', '执行日', '信号日', '动作', '保护价', '成交价', '成交 / 委托份数', '费用', '成交后现金', '触发条件'].map(t =>
+      <table><thead><tr>{['标的', '执行日', '信号日', '动作', '保护价', '成交价', '成交 / 委托份数', '费用', '本笔卖出盈亏', '成交后现金', '触发条件'].map(t =>
         <th key={t}>{t}</th>)}</tr></thead>
         <tbody>{orders.slice(start, start + PAGE_SIZE).map(x => <tr key={x.date + x.code}>
           <td data-label="标的">{data.names[x.code]}<small>{x.code.slice(0, 6)}</small></td><td data-label="执行日"><button className="link" onClick={() => inspect(x.code, x.date)}>{x.date}</button></td>
           <td data-label="信号日"><button className="link" onClick={() => inspect(x.code, x.signal)}>{x.signal}</button></td><td data-label="动作" className={x.action === 'BUY' ? 'gain' : 'loss'}>{side[x.action]}
             {!!x.price && x.ordered != null && x.quantity < x.ordered && <small>部分成交</small>}</td>
           <td data-label="保护价">{num(x.limit || null, 3)}</td><td data-label="成交价">{x.price ? num(x.price, 3) : '未成交'}</td>
-          <td data-label="成交 / 委托份数">{num(x.price ? x.quantity : 0, 0)} / {num(x.ordered ?? x.quantity, 0)}</td><td data-label="费用（元）">{num(x.fee)}</td><td data-label="成交后现金">{num(x.cash)}</td>
+          <td data-label="成交 / 委托份数">{num(x.price ? x.quantity : 0, 0)} / {num(x.ordered ?? x.quantity, 0)}</td><td data-label="费用（元）">{num(x.fee)}</td><td data-label="本笔卖出盈亏">{x.realized ? <SellResult result={x.realized} /> : '—'}</td><td data-label="成交后现金">{num(x.cash)}</td>
           <td data-label="触发条件" className="explain"><details className="why"><summary>{x.reason}</summary>
+            {x.realized && <p><b>卖出盈亏构成</b><SellResult result={x.realized} detailed /></p>}
             {x.details.map((text, i) => <p key={i}><b>{['触发依据', '排单计算', '执行结果'][i]}</b>{text}</p>)}
           </details></td>
         </tr>)}</tbody></table>}

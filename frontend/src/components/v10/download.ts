@@ -35,8 +35,10 @@ export function exportDays(data: V10Overview) {
 
 export function exportOrders(data: V10Overview) {
   download(filename(data, true), [
-    ['执行日期', '代码', '标的', '方向', '信号日期', '排单日', '保护价', '委托份数', '成交份数', '成交价', '状态', '费用元', '成交后现金元', '原因', '触发依据', '排单计算', '执行结果'],
+    ['执行日期', '代码', '标的', '方向', '信号日期', '排单日', '保护价', '委托份数', '成交份数', '成交价', '状态', '费用元', '成交后现金元', '分摊买入成本元', '卖出净额元', '分摊分红元', '卖出盈亏元', '卖出收益率%', '原因', '触发依据', '排单计算', '执行结果'],
     ...data.orders.map(t => [t.date, t.code, data.names[t.code], side[t.action], t.signal, t.quote, t.limit || undefined,
-      t.ordered ?? t.quantity, t.price ? t.quantity : 0, t.price, !t.price ? '未成交' : t.ordered && t.quantity < t.ordered ? '部分成交' : '成交', t.fee, t.cash, t.reason, ...t.details]),
+      t.ordered ?? t.quantity, t.price ? t.quantity : 0, t.price, !t.price ? '未成交' : t.ordered && t.quantity < t.ordered ? '部分成交' : '成交', t.fee, t.cash,
+      t.realized?.cost, t.realized?.net_proceeds, t.realized?.dividend, t.realized?.profit, t.realized?.return_pct,
+      t.reason, ...t.details]),
   ])
 }

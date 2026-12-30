@@ -18,6 +18,7 @@ from portfolio.v10.analysis.leader import LABELS, VERSION, Leader
 from portfolio.v10.analysis.model import NAMES, PLAN, Replay
 from portfolio.v10.analysis.r32 import VERSION as CANDIDATE_VERSION
 from portfolio.v10.analysis.r32 import Candidate
+from portfolio.v10.analysis.sell_results import realized_sales, trade_key
 
 DAYS_PER_YEAR = 365.25
 PCT = 100
@@ -139,6 +140,7 @@ def report(r: Replay) -> dict:
     held = cycles(b, r.assets, pnl)
     dates, years = _series(r, pnl)
     orders = sorted([*b["trades"], *b["missed"]], key=lambda t: (t["date"], t["sequence"]))
+    sales = realized_sales(b, r.assets)
     return {
         "version": CANDIDATE_VERSION if isinstance(r, Candidate) else VERSION if isinstance(r, Leader) else PLAN.name,
         "initial": r.initial,
@@ -154,7 +156,12 @@ def report(r: Replay) -> dict:
         "positions": _positions(r, held),
         "funds": rounds_by_asset(b, r.assets, held),
         "orders": [
-            {**t, "details": explain_order(r, t), "reason": reason(r, t["code"], t["signal"], t["action"])}
+            {
+                **t,
+                "realized": sales.get(trade_key(t)) if t.get("price") else None,
+                "details": explain_order(r, t),
+                "reason": reason(r, t["code"], t["signal"], t["action"]),
+            }
             for t in orders
         ],
     }

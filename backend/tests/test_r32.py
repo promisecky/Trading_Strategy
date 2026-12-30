@@ -48,6 +48,16 @@ def test_archive(candidate: Replay) -> None:
     assert data["version"] == "R32-I" and len(data["names"]) == 6
     assert data["summary"]["cagr"] == pytest.approx(17.24139726742)
     assert all(t["reason"] for t in data["orders"])
+    assert all(bool(t["realized"]) == (t["action"] == "SELL" and bool(t.get("price"))) for t in data["orders"])
+    for cycle in data["cycles"]:
+        if cycle["exit"]:
+            sales = [
+                t["realized"]
+                for t in data["orders"]
+                if t["realized"] and t["code"] == cycle["code"] and cycle["entry"] <= t["date"] <= cycle["exit"]
+            ]
+            assert sum(x["profit"] for x in sales) == pytest.approx(cycle["profit"])
+            assert sum(x["cost"] for x in sales) == pytest.approx(cycle["cost"])
     assert any("国债卖款" in t["details"][1] for t in data["orders"])
     assert not any(t["code"] == BOND and "长期底仓" in t["reason"] for t in data["orders"])
 

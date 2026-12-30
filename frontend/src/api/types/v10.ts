@@ -13,7 +13,11 @@ export type V10Plan = {
   value?: number; cash?: number; reserved?: number
 }
 export type V10Day = V10Account & { nav: number; drawdown: number; value: number; receivable: number; exposure: number }
+export type V10SellResult = {
+  profit: number; return_pct: number; cost: number; net_proceeds: number; dividend: number
+}
 export type V10Order = {
+  realized?: V10SellResult | null
   date: string; code: string; action: 'BUY' | 'SELL'; signal: string; quote: string; limit: number
   quantity: number; ordered?: number; details: string[]; rule: string; sequence: number; price?: number; fee?: number; cash?: number; reason: string
 }

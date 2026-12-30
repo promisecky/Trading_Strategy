@@ -1,5 +1,5 @@
 import type { V10Bar, V10Day, V10Order } from '../../api/types'
-import { num, pct, side } from './format'
+import { num, pct, side, signed } from './format'
 
 const red = '#fb7185', green = '#34d399', blue = '#60a5fa', teal = '#2dd4bf'
 const axes = (dates: string[], start: number, end: number) => ({
@@ -83,7 +83,9 @@ export function candleOption(items: V10Bar[], orders: V10Order[], date: string, 
         x.upper ? '黄金轨道 ' + num(x.lower == null ? null : x.lower * x.close / x.adj, 3) + ' – ' + num(x.upper * x.close / x.adj, 3) : '',
         x.dps ? '除息 ' + x.dps + ' 元/份' : '', x.split ? '折算比例 ' + x.split : '',
         ...orders.filter(t => t.date === x.date).map(t =>
-          side[t.action] + ' ' + num(t.quantity, 0) + ' 份 · ' + (t.price ? num(t.price, 3) : '未成交')),
+          side[t.action] + ' ' + num(t.price ? t.quantity : t.ordered ?? t.quantity, 0) + ' 份 · '
+          + (t.price ? num(t.price, 3) : '未成交')
+          + (t.realized ? '<br/>本笔卖出盈亏 ' + signed(t.realized.profit) + ' 元 · ' + signed(t.realized.return_pct) + '%' : '')),
       ].filter(Boolean).join('<br/>')
     } },
     series: [

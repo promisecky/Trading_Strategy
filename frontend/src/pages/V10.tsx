@@ -4,6 +4,7 @@ import type { V10Overview, V10Profile, V10Save, V10Strategy } from '../api/types
 import { useFollowRefresh, useV10 } from '../hooks/useV10'
 import Accounts from '../components/v10/Accounts'
 import Positions from '../components/v10/Positions'
+import SellResult from '../components/v10/SellResult'
 import Receipts from '../components/v10/Receipts'
 import { hasPreviousAccounts, useV10Follow } from '../hooks/useV10Follow'
 import Plan from '../components/v10/Plan'
@@ -84,9 +85,11 @@ function BookView({ data, unavailable, account, save, busy }: {
       <button className="link" onClick={() => openTab(0)}>继续核对</button>
     </p>}
     {page === 0 && !personal && <Summary data={data} />}
-    {page === 0 && savedCount > 0 && <p className="saved-batch" role="status">
-      已保存 {savedDay} 的 {savedCount} 笔回单，账本已重算。
-    </p>}
+    {page === 0 && savedCount > 0 && <div className="saved-batch" role="status">
+      <p>已保存 {savedDay} 的 {savedCount} 笔回单，账本已重算。</p>
+      {data.orders.filter(x => x.date === savedDay && x.realized).map(x => x.realized &&
+        <div className="v-row" key={x.sequence}>{data.names[x.code]} · 本笔卖出盈亏 <SellResult result={x.realized} /></div>)}
+    </div>}
     {pending > 0 && account && data.awaiting ? <div hidden={page !== 0}>
       <Receipts key={account.id + account.revision + data.awaiting[0].date} data={data} profile={account}
         save={confirm} busy={busy} />
