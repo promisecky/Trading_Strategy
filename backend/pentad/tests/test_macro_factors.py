@@ -8,10 +8,10 @@ from datetime import date, timedelta
 
 from pentad.composition import ensure_schemas
 from pentad.finance.allweather.data.facts import FactsRepository
-from pentad.finance.allweather.engine.overlay import compute_vol20_series
-from pentad.finance.allweather.engine.theme_overlay import theme_risk_multipliers_from_growth
-from pentad.finance.data import store as macro_store
+from pentad.finance.allweather.engine.factors.volatility import compute_vol20_series
+from pentad.finance.allweather.engine.sizing import theme_risk_multipliers_from_growth
 from pentad.finance.macro import build as macro_build
+from pentad.finance.macro.data import store as macro_store
 
 
 def _business_days(start: date, count: int) -> list[str]:

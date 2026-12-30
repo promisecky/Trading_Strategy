@@ -5,8 +5,8 @@ from __future__ import annotations
 import sqlite3
 
 from pentad.application.queries.etf_category_config import category_config
-from pentad.composition import ensure_schemas
-from pentad.finance.marketdata.repositories import categories as repo
+from pentad.composition import build_readers, ensure_schemas
+from pentad.finance.classification.repositories import categories as repo
 
 
 def _conn() -> sqlite3.Connection:
@@ -231,7 +231,7 @@ def test_ensure_schema_migrates_legacy_category_table_and_drops_rules() -> None:
 
 
 def test_static_industry_exposures_cover_all_industry_theme_etfs() -> None:
-    from pentad.finance.marketdata.repositories import exposures as exposure_repo
+    from pentad.finance.classification.repositories import exposures as exposure_repo
 
     category_items = {
         item.code: item for item in repo.load_static_categories()
@@ -270,7 +270,7 @@ def test_static_industry_exposures_cover_all_industry_theme_etfs() -> None:
 
 
 def test_exposure_read_model_and_category_config() -> None:
-    from pentad.finance.marketdata.repositories import exposures as exposure_repo
+    from pentad.finance.classification.repositories import exposures as exposure_repo
 
     conn = _conn()
     _insert_etfs(
@@ -303,7 +303,7 @@ def test_exposure_read_model_and_category_config() -> None:
     multi = exposure_repo.list_industry_exposures(multi_only=True, conn=conn)
     assert [row["code"] for row in multi["rows"]] == ["588010"]
 
-    config = category_config(conn)
+    config = category_config(build_readers(), conn)
     assert config["static"]["category_rows"] == 1915
     assert config["static"]["industry_theme_codes"] == 2
     assert config["static"]["exposure_codes"] == 2

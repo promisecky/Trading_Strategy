@@ -9,9 +9,6 @@
 
 from __future__ import annotations
 
-from pentad.finance.allweather.runtime.preview.facts import (
-    _macro_for_snapshot as _macro_for_snapshot,
-)
 from pentad.finance.allweather.runtime.preview.models import (
     PreviewBlocked,
     PreviewInput,
@@ -29,7 +26,6 @@ from pentad.finance.allweather.runtime.preview.models import (
 )
 from pentad.finance.allweather.runtime.preview.runner import build_today_preview
 
-# `_macro_for_snapshot` 仅为兼容旧测试/内部引用保留；新代码请从 preview.facts 导入。
 __all__ = [
     "PreviewBlocked",
     "PreviewInput",
@@ -44,6 +40,5 @@ __all__ = [
     "PreviewSkipped",
     "PreviewTrade",
     "PreviewWarning",
-    "_macro_for_snapshot",
     "build_today_preview",
 ]

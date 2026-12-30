@@ -119,7 +119,8 @@ def plot(daily: pd.DataFrame, start: str) -> None:
         if cat not in monthly.columns:
             continue
         v = monthly[cat].to_numpy()
-        ax2.bar(monthly.index, v, bottom=bottom, width=22, color=colors.get(cat, "#bfbfbf"), label=GROUP_LABEL.get(cat, cat))
+        ax2.bar(monthly.index, v, bottom=bottom, width=22,
+                color=colors.get(cat, "#bfbfbf"), label=GROUP_LABEL.get(cat, cat))
         bottom += v
     ax2.axhline(0, color="#999", lw=0.8)
     ax2.set_title("月度净申赎金额按类别（亿元）")

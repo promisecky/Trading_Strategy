@@ -8,20 +8,15 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from pentad.application.agent import get_category_agent_service
 from pentad.application.agent.models import AgentChatRequest, AgentContext, AgentCredentials
 from pentad.application.queries.etf_category_config import category_config
 from pentad.composition import get_application
-from pentad.finance.calendar.api import get_api as get_calendar_api
-from pentad.finance.marketdata.kline import aggregate
-from pentad.finance.marketdata.kline import macd as macd_mod
-from pentad.finance.marketdata.kline import states as state_mod
-from pentad.finance.marketdata.repositories import categories as category_repo
-from pentad.finance.marketdata.repositories import daily as daily_repo
-from pentad.finance.marketdata.repositories import etfs as etf_repo
-from pentad.finance.marketdata.repositories import exposures as exposure_repo
-from pentad.finance.marketdata.repositories import shares as shares_repo
-from pentad.finance.marketdata.sources import realtime
+from pentad.finance.marketdata_api import (
+    KLINE_PERIODS,
+    attach_macd,
+    latest_macd_state,
+    resample_bars,
+)
 
 router = APIRouter(prefix="/api/etfs", tags=["etfs"])
 
@@ -89,12 +84,13 @@ def _all_bars(code: str) -> list[dict[str, Any]]:
     （份额先跳到新口径、未复权价次日才除权）把 AUM 放大整数倍。
     etf_share_scale 的折算/申赎结论随行返回，页面据此给份额跳变打标。
     """
-    rows = daily_repo.history(code, MAX_DAILY_ROWS)
+    market = get_application().readers.market
+    rows = market.daily_history(code, MAX_DAILY_ROWS)
     if not rows:
         raise HTTPException(status_code=404, detail=f"{code} 无K线数据")
-    share_rows = shares_repo.history(code, MAX_DAILY_ROWS)
+    share_rows = market.shares_history(code, MAX_DAILY_ROWS)
     shares = {str(row["date"])[:10]: row["shares_yi"] for row in share_rows}
-    events = {str(e["date"])[:10]: e for e in shares_repo.scale_events(code)}
+    events = {str(e["date"])[:10]: e for e in market.share_scale_events(code)}
     pointer = 0
     t1_shares: float | None = None
     for row in rows:
@@ -118,13 +114,13 @@ def _all_bars(code: str) -> list[dict[str, Any]]:
 
 
 def _period_bars(rows: list[dict[str, Any]], period: str) -> list[dict[str, Any]]:
-    return macd_mod.attach(aggregate.resample(rows, period))
+    return attach_macd(resample_bars(rows, period))
 
 
 @router.get("")
 def list_etfs() -> list[dict]:
     """全量清单 + 每只标的 K线/份额覆盖状态。"""
-    return etf_repo.list_with_coverage()
+    return get_application().readers.market.list_with_coverage()
 
 
 @router.get("/coverage")
@@ -138,7 +134,7 @@ def etf_coverage(
 ) -> dict[str, Any]:
     """ETF 原始数据分页读模型：后端完成搜索/状态筛选/排序/分页并返回全局统计。"""
     try:
-        return etf_repo.list_coverage_page(
+        return get_application().readers.market.list_coverage_page(
             status=status,
             q=q,
             page=page,
@@ -165,7 +161,7 @@ def etf_categories(
     `unclassified=true` 只返回在册且尚无有效分类的标的（与自动分类任务目标一致）。
     """
     try:
-        result = category_repo.list_categories(
+        result = get_application().readers.classification.list_categories(
             category=category,
             industry=industry,
             board=board,
@@ -176,7 +172,7 @@ def etf_categories(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    result["config"] = category_config()
+    result["config"] = category_config(get_application().readers)
     return result
 
 
@@ -193,7 +189,7 @@ def etf_category_exposures(
     只读展示静态行业暴露（权重合计 100%），不写库、不触发重算；`industry` 命中任一暴露行业即可。
     """
     try:
-        return exposure_repo.list_industry_exposures(
+        return get_application().readers.classification.list_industry_exposures(
             q=q,
             industry=industry,
             multi_only=multi_only,
@@ -292,7 +288,7 @@ def save_etf_board_industries(board: str, body: BoardIndustriesBody) -> dict[str
 @router.get("/categories/agent/config")
 def etf_category_agent_config() -> dict[str, Any]:
     """分类 Agent 协议与提示词：供应商默认值、环境变量密钥状态、系统提示词与变更协议。"""
-    return get_category_agent_service().config()
+    return get_application().etf_agent.config()
 
 
 @router.post("/categories/agent/chat")
@@ -319,7 +315,7 @@ def etf_category_agent_chat(body: AgentChatBody) -> dict[str, Any]:
                 selected_codes=tuple(context.selected_codes) if context else (),
             ),
         )
-        return get_category_agent_service().chat(request).to_dict()
+        return get_application().etf_agent.chat(request).to_dict()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -330,16 +326,16 @@ def etf_category_agent_chat(body: AgentChatBody) -> dict[str, Any]:
 def etf_category_agent_apply(body: AgentApplyBody) -> dict[str, Any]:
     """手动应用 Agent 返回的受控变更；所有变更经与网页编辑相同的后端校验与写入口。"""
     try:
-        return get_category_agent_service().apply_changes(body.changes)
+        return get_application().etf_agent.apply_changes(body.changes)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 def _is_trading_session() -> bool:
     """交易时段判定; 有交易日历时排除法定节假日, 空库退化为纯时钟判断。"""
-    if not realtime.is_trading_time():
+    if not get_application().readers.market.is_trading_time():
         return False
     today = datetime.now().strftime("%Y-%m-%d")
-    last = get_calendar_api().last_trading_day(today)
+    last = get_application().readers.calendar.last_trading_day(today)
     return last is None or last == today
 
 
@@ -354,13 +350,13 @@ def etf_quotes(codes: str = Query(default="")) -> dict[str, Any]:
     return {
         "as_of": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "is_trading": _is_trading_session(),
-        "quotes": realtime.fetch_quotes(wanted),
+        "quotes": get_application().readers.market.quotes(wanted),
     }
 
 
 @router.get("/{code}/history")
 def etf_history(code: str, limit: int = Query(default=800, ge=1, le=6000)) -> dict:
-    rows = daily_repo.history(code, limit)
+    rows = get_application().readers.market.daily_history(code, limit)
     if not rows:
         raise HTTPException(status_code=404, detail=f"{code} 无K线数据")
     return {"code": code, "rows": rows}
@@ -368,7 +364,7 @@ def etf_history(code: str, limit: int = Query(default=800, ge=1, le=6000)) -> di
 
 def _live_bar(code: str) -> dict[str, Any] | None:
     """用实时行情合成当日未收盘日K; 取不到行情或现价无效返回 None。"""
-    quote = realtime.fetch_quotes([code]).get(code)
+    quote = get_application().readers.market.quotes([code]).get(code)
     if quote is None:
         return None
     stamp = quote.get("time")
@@ -410,8 +406,8 @@ def etf_kline(
 
     end 给定时只保留该日及之前的行(含 MACD 预热), 供节点展开查看历史节点附近的走势。
     """
-    if period not in aggregate.PERIODS:
-        raise HTTPException(status_code=400, detail=f"period 仅支持 {aggregate.PERIODS}")
+    if period not in KLINE_PERIODS:
+        raise HTTPException(status_code=400, detail=f"period 仅支持 {KLINE_PERIODS}")
     rows = _all_bars(code)
     if end and end < rows[-1]["date"]:
         live = False
@@ -424,7 +420,7 @@ def etf_kline(
         "code": code,
         "period": period,
         "bars": bars[-limit:],
-        "state": state_mod.latest(bars, period),
+        "state": latest_macd_state(bars, period),
     }
 
 
@@ -432,16 +428,17 @@ def etf_kline(
 def etf_macd_states(code: str) -> dict:
     """当日/当周/当月的 MACD 收敛扩散与水上水下状态(周线跳过未确认的当周)。"""
     rows = _all_bars(code)
-    states = {period: state_mod.latest(_period_bars(rows, period), period) for period in aggregate.PERIODS}
+    states = {period: latest_macd_state(_period_bars(rows, period), period) for period in KLINE_PERIODS}
     return {"code": code, "states": states}
 
 
 @router.get("/{code}/shares")
 def etf_shares(code: str, limit: int = Query(default=2000, ge=1, le=5000)) -> dict:
-    rows = shares_repo.history(code, limit)
+    market = get_application().readers.market
+    rows = market.shares_history(code, limit)
     if not rows:
         raise HTTPException(status_code=404, detail=f"{code} 无份额数据")
-    events = {str(e["date"])[:10]: e for e in shares_repo.scale_events(code)}
+    events = {str(e["date"])[:10]: e for e in market.share_scale_events(code)}
     for row in rows:
         event = events.get(str(row["date"])[:10])
         row["event"] = event["method"] if event else None

@@ -15,12 +15,12 @@ from pentad.core import clock as data_clock
 from pentad.core.config import SNAPSHOT_INTERVAL_SEC
 from pentad.core.contracts import BREADTH_THRESHOLD
 from pentad.finance.allweather.engine.factors.volatility import compute_vol20_series
-from pentad.finance.api import get_market_api
-from pentad.finance.data import store as analytics_repo
+from pentad.finance.macro.data import store as analytics_repo
 from pentad.finance.macro.indicator import (
     point_up_ratio,
     projected_up_ratio_ma10,
 )
+from pentad.finance.marketdata_api import get_market_reader
 
 SAMPLE_INTERVAL_SEC = SNAPSHOT_INTERVAL_SEC
 _CACHE_SEC = SNAPSHOT_INTERVAL_SEC
@@ -44,7 +44,7 @@ def _is_trading_day(conn: Any, day: str) -> bool:
 
 def _in_sample_window(now: datetime) -> bool:
     """连续竞价 + 收盘后 5 分钟，留出 15:00 最后一笔现价。"""
-    if get_market_api().is_trading_time(now):
+    if get_market_reader().is_trading_time(now):
         return True
     return now.hour == SESSION_END[0] and now.minute <= SESSION_END[1]
 
@@ -201,7 +201,7 @@ def compute(
 
         codes = [str(row["code"]) for row in rows] + [_INDEX_CODE]
         if quotes is None:
-            quotes = get_market_api().quotes(codes, timeout=8.0)
+            quotes = get_market_reader().quotes(codes, timeout=8.0)
         valid_quotes = {
             code: quote
             for code, quote in quotes.items()
@@ -355,7 +355,7 @@ def snapshot(
     return {
         **current,
         "trade_date": trade_date,
-        "is_trading": get_market_api().is_trading_time(now),
+        "is_trading": get_market_reader().is_trading_time(now),
         "is_trading_day": trading_day,
         "is_previous": is_previous,
         "threshold": BREADTH_THRESHOLD,

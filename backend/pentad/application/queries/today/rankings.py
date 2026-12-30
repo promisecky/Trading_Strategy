@@ -5,17 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from pentad.application.queries.readers import Readers
 from pentad.application.queries.today.common import _now, _today
 from pentad.core.db import get_conn
-from pentad.finance.allweather.api import get_api as get_allweather_api
-from pentad.finance.rankings import build as ranking_build
-from pentad.finance.today.data import repo as today_repo
-from pentad.finance.today.view import settled
 
 
-def _held_weights(today: str) -> dict[str, float]:
+def _held_weights(readers: Readers, today: str) -> dict[str, float]:
     """最近正式记录的持仓权重：与今日总览的 official section 同源。"""
-    official = get_allweather_api().latest_official(today)
+    official = readers.allweather.latest_official(today)
     positions = (official or {}).get("positions") or []
     return {
         str(item["code"]): float(item.get("weight") or 0.0)
@@ -25,6 +22,7 @@ def _held_weights(today: str) -> dict[str, float]:
 
 
 def _annotate_snapshot(
+    readers: Readers,
     snapshot: dict[str, Any] | None,
     strategy: str,
     held_weights: dict[str, float],
@@ -40,17 +38,19 @@ def _annotate_snapshot(
         return snapshot
     annotated_payload = {
         **payload,
-        "rows": ranking_build.annotate_rows(strategy, rows, held_weights),
+        "rows": readers.rankings.annotate_rows(strategy, rows, held_weights),
     }
     return {**snapshot, "payload": annotated_payload}
 
 
-def rankings(now: datetime | None = None) -> dict[str, Any]:
+def rankings(readers: Readers, now: datetime | None = None) -> dict[str, Any]:
+    """今日排名 section；依赖来自注入的 `Readers`（只读）。"""
     moment = _now(now)
     today = _today(moment)
     conn = get_conn()
-    settled_day = settled.latest_ranking_day(conn)
-    settled_data = settled.rankings(conn, settled_day) if settled_day else {"attack": None, "defense": None}
+    reader = readers.today
+    settled_day = reader.latest_ranking_day(conn)
+    settled_data = reader.settled_rankings(conn, settled_day) if settled_day else {"attack": None, "defense": None}
     if settled_day == today:
         # 当日正式排名落库后，不再回退到同一天的盘中快照。
         attack_today = None
@@ -59,8 +59,8 @@ def rankings(now: datetime | None = None) -> dict[str, Any]:
         defense = settled_data.get("defense")
         source = "settled" if (attack or defense) else "missing"
     else:
-        attack_today = today_repo.latest(conn, "ranking_attack", today)
-        defense_today = today_repo.latest(conn, "ranking_defense", today)
+        attack_today = reader.latest_snapshot(conn, "ranking_attack", today)
+        defense_today = reader.latest_snapshot(conn, "ranking_defense", today)
         attack = attack_today or settled_data.get("attack")
         defense = defense_today or settled_data.get("defense")
         intraday_count = int(attack_today is not None) + int(defense_today is not None)
@@ -81,9 +81,9 @@ def rankings(now: datetime | None = None) -> dict[str, Any]:
         for item in (attack, defense)
         if item is not None
     ]
-    held_weights = _held_weights(today)
-    attack = _annotate_snapshot(attack, "attack", held_weights)
-    defense = _annotate_snapshot(defense, "defense", held_weights)
+    held_weights = _held_weights(readers, today)
+    attack = _annotate_snapshot(readers, attack, "attack", held_weights)
+    defense = _annotate_snapshot(readers, defense, "defense", held_weights)
     return {
         "source": source,
         "as_of": max(timestamps) if timestamps else None,

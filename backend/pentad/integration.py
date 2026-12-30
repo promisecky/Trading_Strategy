@@ -24,7 +24,7 @@ from pentad.api.routers.ops import endpoints as ops_api
 from pentad.api.routers.pages import flows as flows_api
 from pentad.api.routers.pages import records as records_api
 from pentad.api.routers.pages import today as today_api
-from pentad.composition import Application, build_application, build_services, ensure_schemas
+from pentad.composition import Application, build_application, ensure_schemas
 from pentad.core.config import load_agent_env
 from pentad.follow.api import router as follow_router
 from pentad.scheduler import loop as scheduler_loop
@@ -56,10 +56,9 @@ _RUNTIME: dict[str, Application | None] = {"application": None}
 
 
 def start_pentad() -> None:
-    """建表 → 构造服务 → 启动 Pentad 调度线程(全链路与 pentad 原 main.py 一致)。"""
+    """建表 → 构造应用 → 启动 Pentad 调度线程(全链路与 pentad 原 main.py 一致)。"""
     load_agent_env()
     ensure_schemas()
-    build_services()
     application = build_application()
     _RUNTIME["application"] = application
     scheduler_loop.start(application)

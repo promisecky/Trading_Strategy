@@ -15,13 +15,10 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from pentad.composition import get_application
 from pentad.core.config import DB_PATH
 from pentad.core.db import get_conn
-from pentad.finance.data import store as macro_store
-from pentad.finance.macro import regime as macro_regime
-from pentad.finance.macro import snapshot as macro_snapshot
-from pentad.finance.macro.history import macro_history
-from pentad.finance.macro.split_facts import SPLIT_FACT_WINDOW_DAYS
+from pentad.finance.macro_api import SPLIT_FACT_WINDOW_DAYS
 
 router = APIRouter(prefix="/api/macro", tags=["macro"])
 
@@ -42,7 +39,7 @@ def _latest_macro(conn: Any) -> dict[str, Any] | None:
 def _snapshot(conn: Any, macro: dict[str, Any]) -> dict[str, Any]:
     """只读物化快照；缺失时返回空结果，由盘后确认/重建负责物化。"""
     as_of = str(macro["signal_date"])[:10]
-    snapshot = macro_snapshot.load_snapshot(conn, as_of, macro)
+    snapshot = get_application().readers.macro.latest_breadth_snapshot(conn, as_of, macro)
     if snapshot is not None:
         return snapshot
     return {
@@ -145,7 +142,7 @@ def macro_daily(
     data_rows = []
     for row in rows:
         item = dict(row)
-        item["regime"] = macro_regime.macro_regime(
+        item["regime"] = get_application().readers.macro.regime(
             item["hs300_below_ma250"], item["breadth60"], item["breadth_threshold"]
         )
         item["split_events"] = events_by_date.get(str(item["signal_date"])[:10], [])
@@ -174,7 +171,7 @@ def macro_history_series(
     """宏观事实日线序列（只读 fact_macro_daily + 指数 OHLC，供图表分析）。"""
     conn = get_conn()
     start_day, end_day = _day(start), _day(end)
-    rows = macro_history(conn, start=start_day, end=end_day)
+    rows = get_application().readers.macro.history_range(conn, start=start_day, end=end_day)
     return {"rows": rows}
 
 
@@ -190,14 +187,14 @@ def macro_splits(
     page = max(1, page)
     page_size = max(1, min(page_size, 200))
     start_day, end_day = _day(start), _day(end)
-    rows = macro_store.list_macro_split_facts(conn, start=start_day, end=end_day)
+    rows = get_application().readers.macro.split_daily_rows(conn, start=start_day, end=end_day)
     total = len(rows)
     start_idx = (page - 1) * page_size
     page_rows = rows[start_idx : start_idx + page_size]
     dates = [str(row["trade_date"])[:10] for row in page_rows]
     events_by_date: dict[str, list[dict[str, Any]]] = {}
     if dates:
-        events = macro_store.list_macro_split_events(conn, start=min(dates), end=max(dates))
+        events = get_application().readers.macro.split_event_rows(conn, start=min(dates), end=max(dates))
         for event in events:
             day = str(event["trade_date"])[:10]
             if day in dates:
@@ -231,7 +228,7 @@ def overview() -> dict[str, Any]:
     data = {
         "as_of": as_of,
         "macro": macro,
-        "history": macro_history(conn),
+        "history": get_application().readers.macro.history_range(conn),
         "breadth": _snapshot(conn, macro),
     }
     with _CACHE_LOCK:

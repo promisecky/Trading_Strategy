@@ -230,7 +230,7 @@ def apply_event(
     )
     mark_event_applied(conn, code, ex_date, factor, offset, version)
     set_rebuild_since(conn, ex_date)
-    from pentad.finance.marketdata.changes import record_change
+    from pentad.finance.quality.changes import record_change
 
     record_change(
         conn,

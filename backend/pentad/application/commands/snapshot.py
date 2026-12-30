@@ -12,14 +12,24 @@ from datetime import datetime
 from typing import Any, Callable, Optional
 
 from pentad.core.db import get_conn
-from pentad.finance.allweather.api import AllWeatherAPI, PreviewRequest
-from pentad.finance.allweather.data.store import ATTACK_CASH, PURE_ATTACK, PURE_DEFENSE
-from pentad.finance.api import MarketDataAPI
-from pentad.finance.calendar.api import CalendarAPI
-from pentad.finance.rankings.build import build_intraday_rankings
-from pentad.finance.today.data import repo as today_repo
-from pentad.finance.today.data.store import save_snapshot
-from pentad.finance.today.sampling import intraday
+from pentad.finance.allweather_api import (
+    ATTACK_CASH,
+    PURE_ATTACK,
+    PURE_DEFENSE,
+    AllWeatherReader,
+    PreviewRequest,
+)
+from pentad.finance.calendar_api import CalendarReader
+from pentad.finance.marketdata_api import MarketDataReader
+from pentad.finance.rankings_api import RankingReader
+from pentad.finance.today_api import (
+    ATTACK_CASH_PREVIEW_KIND,
+    PREVIEW_KIND,
+    PURE_ATTACK_PREVIEW_KIND,
+    PURE_DEFENSE_PREVIEW_KIND,
+    TodayReader,
+    TodayWriter,
+)
 
 Report = Optional[Callable[[str], None]]
 
@@ -32,17 +42,28 @@ def _in_window(now: datetime) -> bool:
 
 
 class CaptureIntradaySnapshot:
-    """盘中快照用例：每个 60 秒周期一次抓取、同批组装、同批落快照。"""
+    """盘中快照用例：每个 60 秒周期一次抓取、同批组装、同批落快照。
+
+    依赖注入均为 Protocol：行情/持仓排名读取走 Reader（只读、不落库），
+    采样点与 snapshot 落库只走 `TodayWriter`；缺省工厂返回进程内单例，
+    测试可注入 fake。本用例是 `fact_macro_intraday` / `today_snapshot` 的唯一写入方。
+    """
 
     def __init__(
         self,
-        calendar: CalendarAPI,
-        market: MarketDataAPI,
-        allweather: AllWeatherAPI,
+        calendar: CalendarReader,
+        market: MarketDataReader,
+        allweather: AllWeatherReader,
+        rankings: RankingReader,
+        today_reader: TodayReader,
+        today_writer: TodayWriter,
     ) -> None:
         self.calendar = calendar
         self.market = market
         self.allweather = allweather
+        self.rankings = rankings
+        self.today_reader = today_reader
+        self.today_writer = today_writer
 
     def run(
         self,
@@ -65,7 +86,7 @@ class CaptureIntradaySnapshot:
             return {"skipped": True, "reason": "实时行情为空"}
 
         conn = get_conn()
-        macro = intraday.compute(conn, now=moment, force=True, quotes=quotes)
+        macro = self.today_writer.compute_intraday(conn, now=moment, force=True, quotes=quotes)
         if report:
             report(f"宏观 breadth60={macro.get('breadth60')}")
 
@@ -76,17 +97,19 @@ class CaptureIntradaySnapshot:
         }
         quote_as_of = str(macro.get("quote_as_of") or "").strip()
         snapshot_at = quote_as_of or moment.strftime("%Y-%m-%d %H:%M:%S")
+        # 分钟线自攒已迁出主程序：由独立项目 pentad-minutes 的采集器单写 DuckDB，
+        # 主快照链不再写研究语料（单写入者原则）。
         ranking_updated = False
         if live_quotes:
-            attack, defense = build_intraday_rankings(conn, day, live_quotes, macro=macro)
-            save_snapshot(conn, "ranking_attack", day, snapshot_at, attack)
-            save_snapshot(conn, "ranking_defense", day, snapshot_at, defense)
+            attack, defense = self.rankings.build_intraday(conn, day, live_quotes, macro=macro)
+            self.today_writer.save_snapshot(conn, "ranking_attack", day, snapshot_at, attack)
+            self.today_writer.save_snapshot(conn, "ranking_defense", day, snapshot_at, defense)
             ranking_updated = True
             if report:
                 report(f"盘中排名 attack={len(attack['rows'])} defense={len(defense['rows'])}")
         else:
-            attack_snapshot = today_repo.latest(conn, "ranking_attack", day)
-            defense_snapshot = today_repo.latest(conn, "ranking_defense", day)
+            attack_snapshot = self.today_reader.latest_snapshot(conn, "ranking_attack", day)
+            defense_snapshot = self.today_reader.latest_snapshot(conn, "ranking_defense", day)
             attack = attack_snapshot["payload"] if attack_snapshot else None
             defense = defense_snapshot["payload"] if defense_snapshot else None
 
@@ -98,13 +121,13 @@ class CaptureIntradaySnapshot:
             quotes=live_quotes,
         )
         preview = self.allweather.preview(request)
-        save_snapshot(conn, today_repo.PREVIEW_KIND, day, snapshot_at, preview.to_dict())
+        self.today_writer.save_snapshot(conn, PREVIEW_KIND, day, snapshot_at, preview.to_dict())
         pure_attack_preview = self.allweather.preview(
             replace(request, strategy=PURE_ATTACK)
         )
-        save_snapshot(
+        self.today_writer.save_snapshot(
             conn,
-            today_repo.PURE_ATTACK_PREVIEW_KIND,
+            PURE_ATTACK_PREVIEW_KIND,
             day,
             snapshot_at,
             pure_attack_preview.to_dict(),
@@ -112,11 +135,11 @@ class CaptureIntradaySnapshot:
         # 伴生策略盘中预估共用同一批行情与排名：纯防守（强制熊）与牛攻熊空（原始危险象限+现金）
         peer_previews = {}
         for strategy, kind in (
-            (PURE_DEFENSE, today_repo.PURE_DEFENSE_PREVIEW_KIND),
-            (ATTACK_CASH, today_repo.ATTACK_CASH_PREVIEW_KIND),
+            (PURE_DEFENSE, PURE_DEFENSE_PREVIEW_KIND),
+            (ATTACK_CASH, ATTACK_CASH_PREVIEW_KIND),
         ):
             peer = self.allweather.preview(replace(request, strategy=strategy))
-            save_snapshot(conn, kind, day, snapshot_at, peer.to_dict())
+            self.today_writer.save_snapshot(conn, kind, day, snapshot_at, peer.to_dict())
             peer_previews[strategy] = peer
         if report:
             report(

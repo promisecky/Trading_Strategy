@@ -524,3 +524,60 @@ def flow_overview(conn: sqlite3.Connection, start: str, end: str) -> dict[str, A
 def meta(conn: sqlite3.Connection) -> dict[str, Any]:
     row = conn.execute(f"SELECT MIN(date), MAX(date), COUNT(*) FROM {TABLE}").fetchone()
     return {"first_date": row[0], "latest_date": row[1], "rows": row[2] or 0}
+
+
+class EtfFlowsService:
+    """实现 `marketdata/api.py` 的 EtfFlowsReader / EtfFlowsWriter。
+
+    进程内单例；全部方法薄委托到本模块既有函数（不复制计算逻辑）。
+    读方法只读 `etf_flow_daily`；`refresh` 是该表唯一写入口，只应经
+    `RefreshEtfFlows` 用例由 TaskRunner 串行提交。
+    """
+
+    def meta(self, conn: sqlite3.Connection) -> dict[str, Any]:
+        """流量表覆盖元信息（首/末日期、行数）；只读。"""
+        return meta(conn)
+
+    def daily_series(self, conn: sqlite3.Connection, start: str, end: str) -> list[dict[str, Any]]:
+        """区间每日全市场净申赎序列；只读。"""
+        return daily_series(conn, start, end)
+
+    def day_detail(self, conn: sqlite3.Connection, day: str, limit: int = 8) -> dict[str, Any]:
+        """单日 Top 增/减明细；只读。"""
+        return day_detail(conn, day, limit=limit)
+
+    def range_stats(
+        self, conn: sqlite3.Connection, start: str, end: str, top_n: int = 20
+    ) -> dict[str, Any]:
+        """区间累计与 TOP 增/减统计；只读。"""
+        return range_stats(conn, start, end, top_n=top_n)
+
+    def cost_and_chips(
+        self, conn: sqlite3.Connection, code: str, start: str, end: str
+    ) -> dict[str, Any]:
+        """单只宽基移动加权成本线 + 筹码分布；只读。"""
+        return cost_and_chips(conn, code, start, end)
+
+    def index_buckets(self, conn: sqlite3.Connection, start: str, end: str) -> list[dict[str, Any]]:
+        """区间内跟踪指数分桶（哪些指数有流量数据）；只读。"""
+        return index_buckets(conn, start, end)
+
+    def cost_and_chips_by_index(
+        self, conn: sqlite3.Connection, label: str, start: str, end: str
+    ) -> dict[str, Any]:
+        """指数合并成本线 + 筹码分布；只读。"""
+        return cost_and_chips_by_index(conn, label, start, end)
+
+    def flow_overview(self, conn: sqlite3.Connection, start: str, end: str) -> dict[str, Any]:
+        """区间流量总览（国家队动向汇总口径）；只读。"""
+        return flow_overview(conn, start, end)
+
+    def refresh(
+        self,
+        conn: sqlite3.Connection,
+        full: bool = False,
+        end: str | None = None,
+        report: Any = None,
+    ) -> dict[str, Any]:
+        """重算 `etf_flow_daily`（唯一写入口）：full=全量重建，否则增量。"""
+        return refresh(conn, full=full, end=end, report=report)

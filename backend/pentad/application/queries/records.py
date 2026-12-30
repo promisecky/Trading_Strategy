@@ -6,12 +6,9 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
+from pentad.application.queries.readers import Readers
 from pentad.core.db import get_conn
-from pentad.finance.allweather.data.store import (
-    PEER_STRATEGIES,
-    history_revision,
-)
-from pentad.finance.allweather.reasons import reason_text
+from pentad.finance.allweather_api import PEER_STRATEGIES, reason_text
 
 _OVERVIEW_COLUMNS = (
     "date, state, state_before, regime, is_rebalance, reason, nav, day_return, "
@@ -167,7 +164,7 @@ def _peer_nav_by_date(conn: sqlite3.Connection, start: str, end: str) -> dict[st
     return out
 
 
-def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]:
+def overview(readers: Readers, start: str | None = None, end: str | None = None) -> dict[str, Any]:
     """区间内全天候主序列，并附带同日各伴生策略净值供记录页多线对比。
 
     只读 allweather_state_daily / allweather_pnl_daily 与 strategy_state_daily；
@@ -204,12 +201,35 @@ def overview(start: str | None = None, end: str | None = None) -> dict[str, Any]
             "latest_date": str(latest["date"])[:10] if latest is not None else None,
             "rule_version": latest["rule_version"] if latest is not None else None,
             "qfq_revision": latest["qfq_revision"] if latest is not None else None,
-            "history_revision": history_revision(conn),
+            "history_revision": readers.allweather.history_revision(conn),
         },
     }
 
 
+class RecordsQueries:
+    """记录页只读读模型的注入式入口（`/api/records/*`）。
+
+    输入：composition 注入的 `Readers`；输出 wire 与既有接口一致。
+    失败降级：日期/策略非法抛 ValueError（router 折算 400）；空库返回空区间。
+    实现落点：本模块 `overview/strategy_overview` 函数（同一套 SQL 读路径）。
+    """
+
+    def __init__(self, readers: Readers) -> None:
+        self._readers = readers
+
+    def overview(self, start: str | None = None, end: str | None = None) -> dict[str, Any]:
+        """全天候区间净值、回撤与宏观四象限输入（附带伴生策略净值）；只读。"""
+        return overview(self._readers, start=start, end=end)
+
+    def strategy_overview(
+        self, strategy: str, start: str | None = None, end: str | None = None
+    ) -> dict[str, Any]:
+        """伴生策略区间日度序列与换仓区间数据；只读。"""
+        return strategy_overview(self._readers, strategy, start=start, end=end)
+
+
 def strategy_overview(
+    readers: Readers,
     strategy: str,
     start: str | None = None,
     end: str | None = None,
@@ -253,6 +273,6 @@ def strategy_overview(
             "latest_date": str(latest["date"])[:10] if latest is not None else None,
             "rule_version": latest["rule_version"] if latest is not None else None,
             "qfq_revision": latest["qfq_revision"] if latest is not None else None,
-            "history_revision": history_revision(conn),
+            "history_revision": readers.allweather.history_revision(conn),
         },
     }

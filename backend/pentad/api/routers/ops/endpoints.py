@@ -16,7 +16,6 @@ from pentad.application.commands.rebuild import RebuildRequest
 from pentad.application.commands.repair import DerivedRepairRequest
 from pentad.application.runtime.tasks import TaskBusyError, TaskFn
 from pentad.composition import get_application
-from pentad.finance.marketdata import quality
 from pentad.scheduler import loop as scheduler_loop
 from pentad.scheduler.schedule import schedule_payload
 
@@ -142,11 +141,10 @@ def refresh_flows(body: Optional[FlowsRefreshBody] = None) -> dict[str, Any]:  #
 @router.get("/quality")
 def data_quality(limit: int = 10, include_theme_growth: bool = True) -> dict[str, Any]:
     """只读运行 ETF 原始数据与派生口径自检，并附带建议的派生修复计划。"""
-    report = quality.run_self_check(
+    return get_application().readers.quality.data_quality_report(
         limit=max(1, min(int(limit), 100)),
         include_theme_growth=include_theme_growth,
     )
-    return {**report.to_dict(), "repair_plan": quality.suggest_repair_plan(report)}
 
 
 @router.post("/repair")

@@ -198,7 +198,8 @@ def test_peer_store_roundtrip_and_history_revision() -> None:
 
 
 def test_records_overview_attaches_peer_navs_and_strategy_series() -> None:
-    from pentad.application.queries import records as records_query
+    from pentad.application.queries.records import RecordsQueries
+    from pentad.composition import build_readers
     from pentad.core.db import get_conn
 
     ensure_schemas()
@@ -231,7 +232,7 @@ def test_records_overview_attaches_peer_navs_and_strategy_series() -> None:
                     "VALUES (?, ?, '519300', '测试ETF', 'attack', 0.2, 0.001)",
                     (strategy, day),
                 )
-    data = records_query.overview("2024-03-01", "2024-03-04")
+    data = RecordsQueries(build_readers()).overview("2024-03-01", "2024-03-04")
     assert data["count"] == 2
     assert abs(data["rows"][0]["pure_attack_nav"] - 1.0) < 1e-9
     assert abs(data["rows"][1]["pure_attack_nav"] - 1.05) < 1e-9
@@ -239,17 +240,17 @@ def test_records_overview_attaches_peer_navs_and_strategy_series() -> None:
     assert abs(data["rows"][1]["attack_cash_nav"] - 1.03) < 1e-9
     assert abs(data["rows"][1]["drawdown"]) < 1e-9
 
-    attack = records_query.strategy_overview(PURE_ATTACK, "2024-03-01", "2024-03-04")
+    attack = RecordsQueries(build_readers()).strategy_overview(PURE_ATTACK, "2024-03-01", "2024-03-04")
     assert attack["count"] == 2
     assert abs(attack["rows"][1]["nav"] / attack["start_nav"] - 1.05) < 1e-9
     assert len(attack["rows"][0]["pnl"]) == 1
     assert attack["rows"][0]["pnl"][0]["code"] == "519300"
-    attack_cash = records_query.strategy_overview(ATTACK_CASH, "2024-03-01", "2024-03-04")
+    attack_cash = RecordsQueries(build_readers()).strategy_overview(ATTACK_CASH, "2024-03-01", "2024-03-04")
     assert attack_cash["count"] == 2
     assert abs(attack_cash["rows"][1]["nav"] / attack_cash["start_nav"] - 1.03) < 1e-9
     assert attack_cash["rows"][0]["pnl"][0]["code"] == "519300"
     try:
-        records_query.strategy_overview("bad", "2024-03-01", "2024-03-04")
+        RecordsQueries(build_readers()).strategy_overview("bad", "2024-03-01", "2024-03-04")
     except ValueError:
         pass
     else:  # pragma: no cover

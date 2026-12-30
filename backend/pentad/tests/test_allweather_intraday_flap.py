@@ -140,13 +140,13 @@ def test_flips_counted_from_today_snapshot_series() -> None:
     import sqlite3
 
     from pentad.application.queries.today.allweather import _decision_flips
-    from pentad.composition import ensure_schemas
-    from pentad.finance.today.data.repo import PREVIEW_KIND
-    from pentad.finance.today.data.store import save_snapshot
+    from pentad.composition import build_readers, ensure_schemas
+    from pentad.finance.today_api import PREVIEW_KIND, get_today_writer
 
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     ensure_schemas(conn)
+    readers = build_readers()
     day = "2026-09-16"
     series = [
         ("2026-09-16 10:00:00", "attack", "bull"),
@@ -154,14 +154,15 @@ def test_flips_counted_from_today_snapshot_series() -> None:
         ("2026-09-16 10:02:00", "defense", "bear"),  # 不变
         ("2026-09-16 10:03:00", "attack", "bull"),  # 跳变 2
     ]
+    writer = get_today_writer()
     for ts, state, regime in series:
-        save_snapshot(conn, PREVIEW_KIND, day, ts, {"state": state, "regime": regime})
-    flips = _decision_flips(conn, day)
+        writer.save_snapshot(conn, PREVIEW_KIND, day, ts, {"state": state, "regime": regime})
+    flips = _decision_flips(readers, conn, day)
     assert flips is not None
     assert flips["samples"] == 4
     assert flips["state_flips"] == 2
     assert flips["regime_flips"] == 2
     assert flips["last_flip_at"] == "2026-09-16 10:03:00"
     # 无快照/单快照日返回 None，不抛错
-    assert _decision_flips(conn, "2026-09-17") is None
+    assert _decision_flips(readers, conn, "2026-09-17") is None
     conn.close()

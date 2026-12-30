@@ -18,9 +18,9 @@ import pandas as pd
 
 from pentad.core.config import RAW_PRICE_FALLBACK
 from pentad.core.contracts import BREADTH_THRESHOLD, CORR_CAP, EQUITY_WEIGHT, TREASURY_CODE
-from pentad.finance.data import store as analytics_repo
+from pentad.finance.macro.data import store as analytics_repo
+from pentad.finance.marketdata_api import is_equity_etf, load_etf_meta
 from pentad.finance.rankings.targets import weights_from_selection as _weights
-from pentad.finance.universe import is_equity_etf, load_etf_meta
 
 # 防御期配置：40% 动态权益 + 60% 国债。
 # 依据：Phase C 同一动态 top3 下，40/60 的全区间/训练期 MDD 最好（约 -19.2% / -17.4%），

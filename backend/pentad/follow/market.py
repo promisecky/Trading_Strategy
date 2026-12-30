@@ -6,7 +6,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, time
 
-from pentad.finance.marketdata.changes import current_revisions, revision_mismatches
+from pentad.finance.quality.changes import current_revisions, revision_mismatches
 
 from .ledger import TOLERANCE, ZERO, Row, decimal
 

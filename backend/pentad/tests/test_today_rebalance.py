@@ -7,11 +7,11 @@ from datetime import datetime
 from typing import Any
 
 from pentad.application.queries import today_rebalance
-from pentad.application.queries.today import common as today_common
 from pentad.composition import ensure_schemas
-from pentad.finance.allweather.reasons import reason_text
 from pentad.finance.allweather.runtime import official
-from pentad.finance.today.data.store import save_snapshot
+from pentad.finance.allweather_api import reason_text
+from pentad.finance.today_api import PREVIEW_KIND, get_today_writer
+from pentad.tests.support import readers_with
 
 DATES = (
     "2015-01-05",
@@ -47,16 +47,13 @@ class _AllWeather:
         return official.latest_rebalance(self.conn, day)
 
 
-def _setup(monkeypatch) -> sqlite3.Connection:
+def _setup(monkeypatch):
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     ensure_schemas(conn)
-    calendar = _Calendar()
     monkeypatch.setattr(today_rebalance, "get_conn", lambda: conn)
-    monkeypatch.setattr(today_rebalance, "get_allweather_api", lambda: _AllWeather(conn))
-    monkeypatch.setattr(today_rebalance, "get_calendar_api", lambda: calendar)
-    monkeypatch.setattr(today_common, "get_calendar_api", lambda: calendar)
-    return conn
+    readers = readers_with(allweather=_AllWeather(conn), calendar=_Calendar())
+    return conn, readers
 
 
 def _insert_state(conn: sqlite3.Connection, day: str, **overrides: Any) -> None:
@@ -191,11 +188,11 @@ def _preview_payload(
 
 
 def _save_preview(conn: sqlite3.Connection, day: str, payload: dict[str, Any]) -> None:
-    save_snapshot(conn, "allweather_preview", day, f"{day} 10:00:15", payload)
+    get_today_writer().save_snapshot(conn, PREVIEW_KIND, day, f"{day} 10:00:15", payload)
 
 
 def test_simulated_today_window_phases(monkeypatch) -> None:
-    conn = _setup(monkeypatch)
+    conn, readers = _setup(monkeypatch)
     day = "2015-01-12"
     _save_preview(
         conn,
@@ -211,7 +208,7 @@ def test_simulated_today_window_phases(monkeypatch) -> None:
         datetime(2015, 1, 12, 18, 0): "closed_waiting",
     }
     for moment, expected_phase in phases.items():
-        section = today_rebalance.rebalance(now=moment)
+        section = today_rebalance.rebalance(readers, now=moment)
         assert section["source"] == "preview"
         assert section["data"]["mode"] == "simulated_today"
         assert section["data"]["window"]["phase"] == expected_phase
@@ -227,7 +224,7 @@ def test_simulated_today_window_phases(monkeypatch) -> None:
 
 
 def test_official_today_wins_after_settlement(monkeypatch) -> None:
-    conn = _setup(monkeypatch)
+    conn, readers = _setup(monkeypatch)
     day = "2015-01-12"
     _save_preview(
         conn,
@@ -236,7 +233,7 @@ def test_official_today_wins_after_settlement(monkeypatch) -> None:
     )
     _insert_state(conn, day)
     _insert_trade(conn, day)
-    section = today_rebalance.rebalance(now=datetime(2015, 1, 12, 20, 0))
+    section = today_rebalance.rebalance(readers, now=datetime(2015, 1, 12, 20, 0))
     assert section["source"] == "official"
     assert section["data"]["mode"] == "official_today"
     assert section["data"]["window"]["phase"] == "settled"
@@ -251,8 +248,8 @@ def test_official_today_wins_after_settlement(monkeypatch) -> None:
 
 
 def test_planned_today_without_preview_uses_calendar_window(monkeypatch) -> None:
-    conn = _setup(monkeypatch)
-    early = today_rebalance.rebalance(now=datetime(2015, 1, 9, 10, 0))
+    conn, readers = _setup(monkeypatch)
+    early = today_rebalance.rebalance(readers, now=datetime(2015, 1, 9, 10, 0))
     assert early["source"] == "calendar"
     assert early["data"]["mode"] == "planned_today"
     assert early["data"]["date"] == "2015-01-09"
@@ -260,7 +257,7 @@ def test_planned_today_without_preview_uses_calendar_window(monkeypatch) -> None
     assert early["data"]["is_rebalance"] is False
     assert early["data"]["window"]["phase"] == "pre_window"
     assert early["data"]["trade_count"] == 0
-    late = today_rebalance.rebalance(now=datetime(2015, 1, 9, 14, 30))
+    late = today_rebalance.rebalance(readers, now=datetime(2015, 1, 9, 14, 30))
     assert late["data"]["window"]["phase"] == "execution_window"
     assert late["data"]["window"]["start"] == "14:30"
     assert late["data"]["window"]["end"] == "15:00"
@@ -268,7 +265,7 @@ def test_planned_today_without_preview_uses_calendar_window(monkeypatch) -> None
 
 
 def test_blocked_preview_is_planned_today(monkeypatch) -> None:
-    conn = _setup(monkeypatch)
+    conn, readers = _setup(monkeypatch)
     day = "2015-01-12"
     _save_preview(
         conn,
@@ -280,7 +277,7 @@ def test_blocked_preview_is_planned_today(monkeypatch) -> None:
             reason="blocked_attack_ranking_empty",
         ),
     )
-    section = today_rebalance.rebalance(now=datetime(2015, 1, 12, 10, 0))
+    section = today_rebalance.rebalance(readers, now=datetime(2015, 1, 12, 10, 0))
     assert section["source"] == "preview"
     assert section["data"]["mode"] == "planned_today"
     assert section["data"]["is_due"] is True
@@ -291,14 +288,14 @@ def test_blocked_preview_is_planned_today(monkeypatch) -> None:
 
 
 def test_non_node_defense_switch_is_simulated_today(monkeypatch) -> None:
-    conn = _setup(monkeypatch)
+    conn, readers = _setup(monkeypatch)
     day = "2015-01-06"
     _save_preview(
         conn,
         day,
         _preview_payload(day, is_due=False, is_rebalance=True, reason="defense_enter"),
     )
-    section = today_rebalance.rebalance(now=datetime(2015, 1, 6, 10, 0))
+    section = today_rebalance.rebalance(readers, now=datetime(2015, 1, 6, 10, 0))
     assert section["data"]["mode"] == "simulated_today"
     assert section["data"]["rebalance_kind"] == "defense_switch"
     assert section["data"]["is_due"] is False
@@ -308,8 +305,8 @@ def test_non_node_defense_switch_is_simulated_today(monkeypatch) -> None:
 
 
 def test_latest_official_rebalance_and_empty_history(monkeypatch) -> None:
-    conn = _setup(monkeypatch)
-    empty = today_rebalance.rebalance(now=datetime(2015, 1, 6, 10, 0))
+    conn, readers = _setup(monkeypatch)
+    empty = today_rebalance.rebalance(readers, now=datetime(2015, 1, 6, 10, 0))
     assert empty["source"] == "none"
     assert empty["data"]["mode"] == "empty"
     assert empty["data"]["window"]["phase"] == "not_rebalance_day"
@@ -317,7 +314,7 @@ def test_latest_official_rebalance_and_empty_history(monkeypatch) -> None:
     rebalance_day = "2015-01-12"
     _insert_state(conn, rebalance_day)
     _insert_trade(conn, rebalance_day)
-    section = today_rebalance.rebalance(now=datetime(2015, 1, 13, 10, 0))
+    section = today_rebalance.rebalance(readers, now=datetime(2015, 1, 13, 10, 0))
     assert section["source"] == "official"
     assert section["data"]["mode"] == "latest_official"
     assert section["data"]["date"] == rebalance_day

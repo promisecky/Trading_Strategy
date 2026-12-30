@@ -42,6 +42,39 @@ class _AllWeather:
         return _Preview()
 
 
+class _Today:
+    """TodayWriter/TodayReader fake：记录盘中落库调用，不触碰真实表。"""
+
+    def __init__(self, computed: list[dict], saved: list[tuple], macro: dict) -> None:
+        self._computed = computed
+        self._saved = saved
+        self._macro = macro
+
+    def compute_intraday(self, conn, *, now=None, force=False, quotes=None) -> dict:
+        self._computed.append({"now": now, "force": force, "quotes": quotes})
+        return self._macro
+
+    def save_snapshot(self, conn, kind, trade_date, snapshot_at, payload) -> None:
+        self._saved.append((kind, trade_date, snapshot_at, payload))
+
+    def latest_snapshot(self, conn, kind, trade_date=None):
+        return None
+
+
+class _Rankings:
+    """RankingReader fake：记录盘中排名计算入参。"""
+
+    def __init__(self, ranked: list[tuple]) -> None:
+        self._ranked = ranked
+
+    def build_intraday(self, conn, day, live_quotes, macro=None):
+        self._ranked.append((day, live_quotes, macro))
+        return (
+            {"trade_date": day, "rows": [{"code": "510300"}]},
+            {"trade_date": day, "rows": [{"code": "511010"}]},
+        )
+
+
 def test_snapshot_uses_one_quote_batch_for_macro_rankings_and_preview(monkeypatch) -> None:
     quotes = {
         "510300": {"price": 4.2, "time": "2026-12-18 10:00:04"},
@@ -62,29 +95,16 @@ def test_snapshot_uses_one_quote_batch_for_macro_rankings_and_preview(monkeypatc
 
     monkeypatch.setattr(snapshot_mod, "get_conn", lambda: object())
 
-    def fake_compute(conn, *, now, force, quotes):
-        computed.append({"now": now, "force": force, "quotes": quotes})
-        return macro
-
-    monkeypatch.setattr(snapshot_mod.intraday, "compute", fake_compute)
-
-    def fake_rankings(conn, day, live_quotes, macro=None):
-        ranked.append((day, live_quotes, macro))
-        return (
-            {"trade_date": day, "rows": [{"code": "510300"}]},
-            {"trade_date": day, "rows": [{"code": "511010"}]},
-        )
-
-    monkeypatch.setattr(snapshot_mod, "build_intraday_rankings", fake_rankings)
-
-    def fake_save(conn, kind, trade_date, snapshot_at, payload):
-        saved.append((kind, trade_date, snapshot_at, payload))
-
-    monkeypatch.setattr(snapshot_mod, "save_snapshot", fake_save)
-
     market = _Market(quotes)
     allweather = _AllWeather()
-    use_case = snapshot_mod.CaptureIntradaySnapshot(_Calendar(), market, allweather)
+    use_case = snapshot_mod.CaptureIntradaySnapshot(
+        _Calendar(),
+        market,
+        allweather,
+        rankings=_Rankings(ranked),
+        today_reader=_Today(computed, saved, macro),
+        today_writer=_Today(computed, saved, macro),
+    )
     result = use_case.run(now=datetime(2026, 12, 18, 10, 0, 5))
 
     assert market.calls == 1

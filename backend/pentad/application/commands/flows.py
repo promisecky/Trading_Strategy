@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 
 from pentad.core.db import get_conn
-from pentad.finance.marketdata import flows as flows_service
+from pentad.finance.marketdata_api import EtfFlowsWriter
 
 Report = Optional[Callable[[str], None]]
 
@@ -20,9 +20,14 @@ class RefreshEtfFlows:
     业务作用：为 /flows 份额页面提供查询底表；份额 T+1 发布，日常每天增量一次即可。
     输入：full=全量重建；end=统计截止日（默认不限）。
     输出：{"mode", "from", "rows"} 刷新回执。
-    副作用：仅 upsert etf_flow_daily；不触碰 L1、官方表与 snapshot。
+    副作用：仅经 `EtfFlowsWriter.refresh` upsert etf_flow_daily（唯一写入口）；
+    不触碰 L1、官方表与 snapshot。
     失败：sqlite3.Error 直接抛出，由 TaskRunner 记录为任务失败。
+    实现落点：`marketdata/flows.py`。
     """
 
+    def __init__(self, flows_writer: EtfFlowsWriter) -> None:
+        self.flows_writer = flows_writer
+
     def run(self, full: bool = False, end: str | None = None, report: Report = None) -> dict[str, Any]:
-        return flows_service.refresh(get_conn(), full=full, end=end, report=report)
+        return self.flows_writer.refresh(get_conn(), full=full, end=end, report=report)

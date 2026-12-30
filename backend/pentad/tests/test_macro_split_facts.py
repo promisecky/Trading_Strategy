@@ -6,8 +6,8 @@ import sqlite3
 from datetime import date, timedelta
 
 from pentad.composition import ensure_schemas
-from pentad.finance.data import store as macro_store
 from pentad.finance.macro import split_facts
+from pentad.finance.macro.data import store as macro_store
 
 
 def _business_days(start: date, count: int) -> list[str]:

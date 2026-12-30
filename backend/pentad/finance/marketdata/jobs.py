@@ -23,7 +23,7 @@ from pentad.core.config import (
     KLINE_START_DATE,
 )
 from pentad.core.db import get_conn
-from pentad.finance.calendar.api import get_api as get_calendar_api
+from pentad.finance.calendar_api import get_calendar_reader
 from pentad.finance.marketdata import adjustments as adjust_pure
 from pentad.finance.marketdata.repositories import adjustments as adjust_repo
 from pentad.finance.marketdata.repositories import daily as daily_repo
@@ -82,13 +82,6 @@ def refresh_etf_list() -> dict:
         "added": added,
         "delisted": delisted,
     }
-
-
-def refresh_calendar(force: bool = False) -> dict:
-    """兼容入口：交易日历刷新已归 modules.calendar。"""
-    from pentad.finance.calendar.api import get_api
-
-    return get_api().refresh(force=force)
 
 
 def _has_hole(earliest: str, latest: str, rows: int, calendar: list[str]) -> bool:
@@ -185,7 +178,7 @@ def _mark_full_pull(code: str, end: str) -> None:
             (revision, code),
         )
         adjust_repo.upsert_state(conn, code, "incremental_full_pull", revision, last_audit_end=end)
-        from pentad.finance.marketdata.changes import record_change
+        from pentad.finance.quality.changes import record_change
 
         first_row = conn.execute("SELECT MIN(date) FROM etf_daily WHERE code=?", (code,)).fetchone()
         repair_from = str(first_row[0])[:10] if first_row and first_row[0] else end
@@ -259,7 +252,7 @@ def backfill_daily(
     """
     selected = list(codes) if codes is not None else etf_repo.active_codes()
     stats = daily_repo.stats_per_code()
-    calendar = get_calendar_api().all_dates()
+    calendar = get_calendar_reader().all_dates()
     today = _today()
     total = len(selected)
     done = 0
@@ -388,7 +381,7 @@ def backfill_daily_close(
         result = backfill_daily(codes=selected, on_progress=on_progress)
         return {**result, "source": "kline_fallback"}
     if calendar is None:
-        calendar = get_calendar_api().all_dates()
+        calendar = get_calendar_reader().all_dates()
     conn = get_conn()
     stats = daily_repo.stats_per_code()
     prev_day = _previous_trading_day(calendar, day)
@@ -472,7 +465,7 @@ def backfill_shares(on_progress: OnProgress | None = None, recent_days: int = 0,
     recent_days > 0 时强制重拉末尾 N 个交易日: 份额 T+1 发布, 昨晚的空结果要在
     次日凌晨补上(全部 upsert, 重拉幂等)。
     """
-    days = get_calendar_api().trading_days(BACKFILL_START_DATE, end_date or _today())
+    days = get_calendar_reader().trading_days(BACKFILL_START_DATE, end_date or _today())
     existing = shares_repo.existing_dates()
     known = set(etf_repo.active_codes())
     todo = [d for d in days if d not in existing]
@@ -595,7 +588,7 @@ def audit_adjustments(
             (cutoff, limit),
         )
     ]
-    calendar = get_calendar_api().all_dates()
+    calendar = get_calendar_reader().all_dates()
     stats = daily_repo.stats_per_code()
     counts = {"codes": len(codes), "events": 0, "errors": 0}
     for i, code in enumerate(codes, 1):
@@ -623,22 +616,4 @@ def audit_adjustments(
     return counts
 
 
-JOB_FNS: dict[str, Callable[..., dict]] = {
-    "refresh_etf_list": refresh_etf_list,
-    "refresh_calendar": refresh_calendar,
-    "backfill_daily": backfill_daily,
-    "backfill_shares": backfill_shares,
-    "backfill_index": backfill_index,
-    "detect_share_conversions": detect_share_conversions,
-    "audit_adjustments": audit_adjustments,
-}
-
-# 带进度回调的任务: 各任务签名不同, 在编排层显式分发, 路由层只认任务名。
-_PROGRESS_JOBS: dict[str, Callable[..., dict]] = {
-    "backfill_daily": backfill_daily,
-    "backfill_shares": backfill_shares,
-    "backfill_index": backfill_index,
-    "detect_share_conversions": detect_share_conversions,
-    "audit_adjustments": audit_adjustments,
-}
 

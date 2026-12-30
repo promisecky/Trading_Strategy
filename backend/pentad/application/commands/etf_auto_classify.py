@@ -24,8 +24,7 @@ from pentad.application.agent.models import (
 from pentad.application.agent.service import CategoryAgentService
 from pentad.application.runtime.tasks import Report
 from pentad.core.db import get_conn
-from pentad.finance.marketdata.categories import INDUSTRY_THEME
-from pentad.finance.marketdata.repositories import categories as category_repo
+from pentad.finance.classification_api import INDUSTRY_THEME, ClassificationReader
 
 AUTO_CLASSIFY_BATCH_SIZE = 20
 AUTO_CLASSIFY_MAX_ETFS = 40
@@ -147,6 +146,7 @@ class AutoClassifyNewEtfs:
     def __init__(
         self,
         agent: CategoryAgentService,
+        catalog: ClassificationReader,
         conn_factory: Callable[[], Any] = get_conn,
         *,
         batch_size: int = AUTO_CLASSIFY_BATCH_SIZE,
@@ -155,6 +155,7 @@ class AutoClassifyNewEtfs:
         if batch_size < 1 or max_etfs < 1:
             raise ValueError("batch_size 与 max_etfs 必须大于 0")
         self.agent = agent
+        self._catalog = catalog
         self._conn_factory = conn_factory
         self._batch_size = batch_size
         self._max_etfs = max_etfs
@@ -238,7 +239,7 @@ class AutoClassifyNewEtfs:
                 list_date=row["list_date"],
                 track_index=row["track_index"],
             )
-            for row in category_repo.list_unclassified_active(conn)
+            for row in self._catalog.unclassified_active_rows(conn)
         ]
 
     def _analyze_batch(self, batch: Sequence[NewEtfTarget]) -> AgentChatResult:
@@ -299,19 +300,11 @@ class AutoClassifyNewEtfs:
 
     def _is_unclassified(self, code: str) -> bool:
         conn = self._conn_factory()
-        row = conn.execute(
-            "SELECT 1 FROM etfs e LEFT JOIN etf_category c ON c.code=e.code "
-            "WHERE e.code=? AND e.status='active' AND c.code IS NULL",
-            (code,),
-        ).fetchone()
-        return row is not None
+        return self._catalog.is_unclassified_active(code, conn)
 
     def _is_industry_theme(self, code: str) -> bool:
         conn = self._conn_factory()
-        row = conn.execute(
-            "SELECT category FROM etf_category WHERE code=?", (code,)
-        ).fetchone()
-        return row is not None and str(row[0]) == INDUSTRY_THEME
+        return self._catalog.category_of(code, conn) == INDUSTRY_THEME
 
     def _notify(self, report: Report, message: str) -> None:
         if report:

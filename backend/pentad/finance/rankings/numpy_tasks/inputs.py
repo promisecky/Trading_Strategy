@@ -19,6 +19,7 @@ import numpy as np
 from pentad.core.contracts import TREASURY_CODE
 from pentad.finance.marketdata.kline import macd as macd_mod
 from pentad.finance.marketdata.repositories import adjustments as adjust_repo
+from pentad.finance.marketdata_api import is_equity_etf, load_etf_meta
 from pentad.finance.rankings.market_split_data import (
     align_market_split_factors,
     load_market_split_series,
@@ -32,7 +33,6 @@ from pentad.finance.rankings.numpy_tasks.models import (
 from pentad.finance.rankings.scoring import features
 from pentad.finance.rankings.scoring.descriptors import slices
 from pentad.finance.rankings.split_risk_data import load_split_risk_series
-from pentad.finance.universe import is_equity_etf, load_etf_meta
 
 
 def _date_key(day: str) -> int:

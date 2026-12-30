@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from pentad.finance.allweather.engine.factors.volatility import compute_vol20_series
 from pentad.finance.allweather.engine.models import (
     ATTACK,
     AttackDay,
@@ -15,10 +16,9 @@ from pentad.finance.allweather.engine.models import (
     Quote,
     initial_state,
 )
-from pentad.finance.allweather.engine.overlay import (
+from pentad.finance.allweather.engine.sizing import (
     OVERLAY_FLOOR,
     build_exposure_series,
-    compute_vol20_series,
     step_exposure,
     target_exposure,
 )

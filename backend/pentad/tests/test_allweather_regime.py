@@ -8,7 +8,8 @@ from pentad.composition import ensure_schemas
 from pentad.finance.allweather.data.facts import FactsRepository
 from pentad.finance.allweather.engine.models import ATTACK, BEAR, BULL, DEFENSE, MacroDay
 from pentad.finance.allweather.engine.regime import hysteresis_regime, raw_danger_regime
-from pentad.finance.allweather.runtime.preview import PreviewMarketInput, _macro_for_snapshot
+from pentad.finance.allweather.runtime.preview import PreviewMarketInput
+from pentad.finance.allweather.runtime.preview.facts import _macro_for_snapshot
 
 
 def _macro(*, risk: bool, up10: float | None) -> MacroDay:

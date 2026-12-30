@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from pentad.application.queries import today_overview
+from pentad.composition import get_application
 
 router = APIRouter(prefix="/api/today", tags=["today"])
 
@@ -14,10 +14,10 @@ router = APIRouter(prefix="/api/today", tags=["today"])
 @router.get("")
 def today_overview_section() -> dict[str, Any]:
     """今日页实时总览：status、calendar、macro、strategy、official、rebalance。"""
-    return today_overview.overview()
+    return get_application().today.overview()
 
 
 @router.get("/context")
 def today_context_section() -> dict[str, Any]:
     """策略依据上下文：rankings 排名快照与 segment 最近区间统计。"""
-    return today_overview.context()
+    return get_application().today.context()

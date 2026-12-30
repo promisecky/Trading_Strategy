@@ -13,7 +13,7 @@ from array import array
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
-from pentad.finance.marketdata.categories import INDUSTRY_THEME
+from pentad.finance.classification.categories import INDUSTRY_THEME
 from pentad.finance.rankings.split_consensus import (
     SPLIT_CONSENSUS_PRE_SCAN_DAYS,
     SPLIT_CONSENSUS_PRICE_LOOKBACK,

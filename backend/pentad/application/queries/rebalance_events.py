@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-from pentad.finance.allweather.reasons import reason_text
+from pentad.finance.allweather_api import reason_text
 
 
 def rebalance_events(

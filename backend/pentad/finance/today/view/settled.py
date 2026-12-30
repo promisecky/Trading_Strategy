@@ -11,7 +11,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from pentad.finance.api import get_ranking_api
+from pentad.finance.rankings_api import get_ranking_reader
 
 
 def latest_ranking_day(conn: sqlite3.Connection) -> str | None:
@@ -180,9 +180,9 @@ def rankings(conn: sqlite3.Connection, day: str) -> dict[str, Any]:
     prev_day = _previous_day(conn, day)
     prev_attack = _rank_map(conn, "attack", prev_day)
     prev_defense = _rank_map(conn, "defense", prev_day)
-    ranking_api = get_ranking_api()
-    attack_detail = (ranking_api.factors("attack", day) or {}).get("details", {})
-    defense_detail = (ranking_api.factors("defense", day) or {}).get("details", {})
+    ranking_reader = get_ranking_reader()
+    attack_detail = (ranking_reader.factors("attack", day) or {}).get("details", {})
+    defense_detail = (ranking_reader.factors("defense", day) or {}).get("details", {})
 
     attack_rows = _attack_rows(conn, day, names, quotes, prev_attack, attack_detail)
     defense_rows = _defense_rows(conn, day, names, quotes, prev_defense, defense_detail)

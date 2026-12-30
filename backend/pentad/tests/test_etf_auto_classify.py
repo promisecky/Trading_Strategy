@@ -9,8 +9,9 @@ import sqlite3
 from pentad.application.agent.models import AgentCompletion, AgentCredentials, AgentUsage
 from pentad.application.agent.service import CategoryAgentService
 from pentad.application.commands.etf_auto_classify import AutoClassifyNewEtfs
-from pentad.composition import ensure_schemas
+from pentad.composition import build_readers, ensure_schemas
 from pentad.core.config import agent_env_file, load_agent_env
+from pentad.finance.classification_api import get_classification_writer
 
 
 class _FakeProvider:
@@ -55,7 +56,12 @@ def _conn(codes: list[tuple[str, str, str | None]]) -> sqlite3.Connection:
 
 def _service(conn: sqlite3.Connection, responses: list[str]) -> tuple[CategoryAgentService, _FakeProvider]:
     provider = _FakeProvider(responses)
-    service = CategoryAgentService(provider_resolver=lambda _name: provider, conn_factory=lambda: conn)
+    service = CategoryAgentService(
+        build_readers(),
+        get_classification_writer(),
+        provider_resolver=lambda _name: provider,
+        conn_factory=lambda: conn,
+    )
     return service, provider
 
 
@@ -67,7 +73,7 @@ def test_auto_classify_skips_model_when_no_unclassified() -> None:
             ("990001",),
         )
     service, provider = _service(conn, [json.dumps({"reply": "不应调用", "changes": []})])
-    result = AutoClassifyNewEtfs(service, conn_factory=lambda: conn).run()
+    result = AutoClassifyNewEtfs(service, build_readers().classification, conn_factory=lambda: conn).run()
 
     assert provider.calls == []
     assert result["unclassified"] == 0
@@ -154,7 +160,7 @@ def test_auto_classify_writes_only_target_new_classifications_and_exposures() ->
         ensure_ascii=False,
     )
     service, provider = _service(conn, [output])
-    result = AutoClassifyNewEtfs(service, conn_factory=lambda: conn).run()
+    result = AutoClassifyNewEtfs(service, build_readers().classification, conn_factory=lambda: conn).run()
 
     assert len(provider.calls) == 1
     system_prompt, user_prompt, credentials = provider.calls[0]
@@ -223,7 +229,7 @@ def test_auto_classify_batches_and_retries_remaining_on_next_run() -> None:
     empty_response = json.dumps({"reply": "第三只信息不足", "changes": []}, ensure_ascii=False)
     service, provider = _service(conn, [first_response, empty_response])
     command = AutoClassifyNewEtfs(
-        service, conn_factory=lambda: conn, batch_size=2, max_etfs=3
+        service, build_readers().classification, conn_factory=lambda: conn, batch_size=2, max_etfs=3
     )
     first = command.run()
     assert len(provider.calls) == 2
@@ -242,7 +248,7 @@ def test_auto_classify_batches_and_retries_remaining_on_next_run() -> None:
         ensure_ascii=False,
     )
     service2, provider2 = _service(conn, [second_response])
-    second = AutoClassifyNewEtfs(service2, conn_factory=lambda: conn).run()
+    second = AutoClassifyNewEtfs(service2, build_readers().classification, conn_factory=lambda: conn).run()
     assert len(provider2.calls) == 1
     assert second["unclassified"] == 1
     assert second["applied"] == 1

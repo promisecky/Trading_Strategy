@@ -21,7 +21,7 @@ if str(BACKEND) not in sys.path:
 
 def main() -> None:
     from pentad.core.config import DB_PATH
-    from pentad.finance.marketdata.quality import run_self_check, suggest_repair_plan
+    from pentad.finance.quality.inspection import run_self_check, suggest_repair_plan
 
     parser = argparse.ArgumentParser(description="ETF 原始数据与派生口径自检")
     parser.add_argument("--db", type=Path, default=DB_PATH)

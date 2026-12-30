@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from pentad.finance.allweather.engine.factors.theme import (
+    THEME_MULTIPLIER_FLOOR,
+    causal_percentile_ranks,
+    map_theme_rank_to_multiplier,
+    smooth_theme_multipliers,
+)
 from pentad.finance.allweather.engine.models import (
     ATTACK,
     AttackDay,
@@ -16,12 +22,6 @@ from pentad.finance.allweather.engine.models import (
     initial_state,
 )
 from pentad.finance.allweather.engine.step import step_day
-from pentad.finance.allweather.engine.theme_overlay import (
-    THEME_MULTIPLIER_FLOOR,
-    causal_percentile_ranks,
-    map_theme_rank_to_multiplier,
-    smooth_theme_multipliers,
-)
 
 
 def test_theme_multiplier_mapping() -> None:

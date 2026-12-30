@@ -158,7 +158,7 @@ def test_settle_trading_day_order():
     ensure_schemas()
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls)
-    use_case = SettleTradingDay(calendar, market, macro, rankings, allweather)
+    use_case = SettleTradingDay(calendar, market, market, macro, rankings, allweather)
 
     result = use_case.run("2026-12-14", now=datetime(2026, 12, 14, 18, 30))
 
@@ -186,7 +186,7 @@ def test_settle_refuses_before_final_bar():
     ensure_schemas()
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls, final_ready=False)
-    use_case = SettleTradingDay(calendar, market, macro, rankings, allweather)
+    use_case = SettleTradingDay(calendar, market, market, macro, rankings, allweather)
 
     try:
         use_case.run("2026-12-14", now=datetime(2026, 12, 14, 15, 30))
@@ -200,7 +200,7 @@ def test_rebuild_runs_steps_in_dependency_order():
     ensure_schemas()
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls)
-    use_case = RebuildAllData(calendar, market, macro, rankings, allweather)
+    use_case = RebuildAllData(calendar, calendar, market, market, macro, rankings, allweather)
 
     use_case.run(
         RebuildRequest(
@@ -233,7 +233,7 @@ def test_rebuild_seed_restores_history_and_fills_only_after_cutoff():
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls)
     seed = _Seed(calls, "2026-12-01")
-    use_case = RebuildAllData(calendar, market, macro, rankings, allweather, seed=seed)
+    use_case = RebuildAllData(calendar, calendar, market, market, macro, rankings, allweather, seed=seed)
 
     result = use_case.run(RebuildRequest(end="2026-12-03"))
 
@@ -263,7 +263,7 @@ def test_rebuild_with_complete_seed_skips_online_steps_and_rebuilds_derived():
     calls: list[tuple] = []
     calendar, market, macro, rankings, allweather = _services(calls)
     seed = _Seed(calls, "2026-12-03")
-    use_case = RebuildAllData(calendar, market, macro, rankings, allweather, seed=seed)
+    use_case = RebuildAllData(calendar, calendar, market, market, macro, rankings, allweather, seed=seed)
 
     result = use_case.run(RebuildRequest(end="2026-12-03"))
 

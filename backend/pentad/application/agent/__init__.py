@@ -4,6 +4,6 @@
 `apply_changes` 走分类管理写入口（页面需用户确认，定时自动分类另有目标/动作硬限制），不在本包直接写业务表。
 """
 
-from pentad.application.agent.service import CategoryAgentService, get_category_agent_service
+from pentad.application.agent.service import CategoryAgentService
 
-__all__ = ["CategoryAgentService", "get_category_agent_service"]
+__all__ = ["CategoryAgentService"]

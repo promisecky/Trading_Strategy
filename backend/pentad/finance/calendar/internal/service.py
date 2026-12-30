@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pentad.finance.calendar.api import CalendarCoverage
 from pentad.finance.calendar.internal import fetch, repository
+from pentad.finance.calendar_api import CalendarCoverage
 
 
 class CalendarService:

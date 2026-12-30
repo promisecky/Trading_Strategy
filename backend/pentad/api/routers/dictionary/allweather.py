@@ -8,10 +8,10 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from pentad.application.queries.rebalance_events import rebalance_events
+from pentad.composition import get_application
 from pentad.core.db import get_conn
-from pentad.finance.allweather.data import store as aw_store
-from pentad.finance.allweather.reasons import reason_text
-from pentad.finance.rankings.constants import CORE_ANCHOR
+from pentad.finance.allweather_api import PEER_STRATEGIES, reason_text
+from pentad.finance.rankings_api import CORE_ANCHOR
 
 router = APIRouter(prefix="/api/allweather", tags=["allweather"])
 
@@ -29,7 +29,7 @@ def _slot_range(conn: Any) -> tuple[str, str] | None:
     """覆盖区间：已计算从第一条 state 开始；未计算但事实齐全时从锚点开始。"""
     first_state = conn.execute("SELECT MIN(date) FROM allweather_state_daily").fetchone()[0]
     last_state = conn.execute("SELECT MAX(date) FROM allweather_state_daily").fetchone()[0]
-    end = aw_store.latest_fact_date(conn) or last_state
+    end = get_application().readers.allweather.latest_fact_date(conn) or last_state
     if not end:
         return None
     if first_state:
@@ -172,7 +172,7 @@ def day_detail(
     同名日度记录，供记录页换仓区间 Tab 与日度弹窗使用。
     """
     day = _date(date)
-    if strategy is not None and strategy not in aw_store.PEER_STRATEGIES:
+    if strategy is not None and strategy not in PEER_STRATEGIES:
         raise HTTPException(status_code=400, detail=f"unknown strategy: {strategy}")
     conn = get_conn()
     if strategy is None:

@@ -18,9 +18,9 @@ from pentad.application.agent.models import (
 )
 from pentad.application.agent.prompt import build_prompt_bundle, build_system_prompt
 from pentad.application.agent.providers import DEFAULT_PROVIDER, get_provider
+from pentad.application.queries.readers import Readers
 from pentad.core.db import get_conn
-from pentad.finance.marketdata.repositories import classification_admin as admin
-from pentad.finance.marketdata.repositories import metadata as metadata_repo
+from pentad.finance.classification_api import ClassificationWriter
 
 
 def _strip_fences(text: str) -> str:
@@ -149,64 +149,64 @@ def _count_key(counter: dict[str, int], key: Any, label: str) -> None:
     counter[name] = counter.get(name, 0) + 1
 
 
-def _scope_snapshot(conn: Any, context: AgentContext, limit: int = 160) -> dict[str, Any]:
-    """按前端页面参数读取 ETF 分类/暴露范围，供 Agent 分析（只读、稳定排序、截断保护）。"""
-    metadata_repo.ensure_metadata_schema(conn)
-    industry_labels = {
-        item.value: item.label for item in metadata_repo.list_industries(conn)
-    }
-    category_labels = {
-        item.value: item.label for item in metadata_repo.list_categories(conn)
-    }
-    board_labels = {
-        item.value: item.label for item in metadata_repo.list_boards(conn)
-    }
-    filters = _normalized_filters(context.filters)
-    clauses: list[str] = []
-    params: list[Any] = []
-    selected = _normalized_codes(context.selected_codes)
+def _match_scope_rows(rows: list[dict[str, Any]], filters: dict[str, Any], selected: list[str]) -> list[dict[str, Any]]:
+    """按页面参数过滤 ETF×分类扁平行；口径与旧 SQL WHERE 完全一致（code 升序保持）。"""
     if selected:
-        placeholders = ",".join("?" for _ in selected)
-        clauses.append(f"e.code IN ({placeholders})")
-        params.extend(selected)
-    else:
-        if filters.get("unclassified"):
-            clauses.append("e.status='active'")
-            clauses.append("(c.code IS NULL OR c.category IS NULL OR TRIM(c.category)='')")
-        if filters.get("category"):
-            clauses.append("c.category=?")
-            params.append(str(filters["category"]))
-        if filters.get("industry"):
-            clauses.append("c.industry=?")
-            params.append(str(filters["industry"]))
-        if filters.get("board"):
-            clauses.append("c.board=?")
-            params.append(str(filters["board"]))
-        if filters.get("q"):
-            needle = f"%{str(filters['q']).strip().lower()}%"
-            clauses.append("(LOWER(e.code) LIKE ? OR LOWER(e.name) LIKE ?)")
-            params.extend([needle, needle])
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    rows = conn.execute(
-        "SELECT e.code, e.name, e.fund_type, e.list_date, e.track_index, "
-        "c.category, c.industry, c.board "
-        f"FROM etfs e LEFT JOIN etf_category c ON c.code=e.code{where} "
-        "ORDER BY e.code",
-        params,
-    ).fetchall()
-    exposure_by_code: dict[str, dict[str, float]] = {}
-    for row in conn.execute("SELECT code, industry, weight FROM etf_industry_exposure"):
-        exposure_by_code.setdefault(str(row[0]), {})[str(row[1])] = float(row[2])
+        wanted = set(selected)
+        return [row for row in rows if str(row["code"]) in wanted]
+    out = rows
+    if filters.get("unclassified"):
+        def _unclassified(row: dict[str, Any]) -> bool:
+            category = row["category"]
+            return str(row.get("status") or "") == "active" and (
+                category is None or str(category).strip() == ""
+            )
+
+        out = [row for row in out if _unclassified(row)]
+    if filters.get("category"):
+        needle = str(filters["category"])
+        out = [row for row in out if row["category"] is not None and str(row["category"]) == needle]
+    if filters.get("industry"):
+        needle = str(filters["industry"])
+        out = [row for row in out if row["industry"] is not None and str(row["industry"]) == needle]
+    if filters.get("board"):
+        needle = str(filters["board"])
+        out = [row for row in out if row["board"] is not None and str(row["board"]) == needle]
+    if filters.get("q"):
+        keyword = str(filters["q"]).strip().lower()
+        out = [
+            row
+            for row in out
+            if keyword in str(row["code"] or "").lower() or keyword in str(row["name"] or "").lower()
+        ]
+    return out
+
+
+def _scope_snapshot(readers: Readers, conn: Any, context: AgentContext, limit: int = 160) -> dict[str, Any]:
+    """按前端页面参数读取 ETF 分类/暴露范围，供 Agent 分析（只读、稳定排序、截断保护）。
+
+    数据经 `EtfCatalogReader` 读取（元数据 label、分类扁平行、暴露映射），
+    过滤在应用层完成，口径与既有 SQL WHERE 一致。
+    """
+    catalog = readers.classification
+    labels = catalog.metadata_labels(conn)
+    industry_labels = labels["industry"]
+    category_labels = labels["category"]
+    board_labels = labels["board"]
+    filters = _normalized_filters(context.filters)
+    selected = _normalized_codes(context.selected_codes)
+    rows = _match_scope_rows(catalog.classification_rows(conn), filters, selected)
+    exposure_by_code = catalog.industry_exposure_map(conn)
     exposure_industry = filters.get("exposure_industry")
     exposure_multi_only = bool(filters.get("exposure_multi_only"))
     exposure_q = str(filters.get("exposure_q") or "").strip().lower()
     matched_rows: list[dict[str, Any]] = []
     for row in rows:
-        code = str(row[0])
-        name = str(row[1] or "")
-        category = str(row[5]) if row[5] is not None else None
-        primary = str(row[6]) if row[6] is not None else None
-        board = str(row[7]) if row[7] is not None else None
+        code = str(row["code"])
+        name = str(row["name"] or "")
+        category = str(row["category"]) if row["category"] is not None else None
+        primary = str(row["industry"]) if row["industry"] is not None else None
+        board = str(row["board"]) if row["board"] is not None else None
         weights = exposure_by_code.get(code) or ({primary: 1.0} if primary else {})
         exposures = [
             {"industry": ind, "label": industry_labels.get(ind, ind), "weight": round(w, 4)}
@@ -224,9 +224,9 @@ def _scope_snapshot(conn: Any, context: AgentContext, limit: int = 160) -> dict[
             {
                 "code": code,
                 "name": name,
-                "fund_type": str(row[2]) if row[2] is not None else None,
-                "list_date": str(row[3])[:10] if row[3] else None,
-                "track_index": str(row[4]) if row[4] is not None else None,
+                "fund_type": str(row["fund_type"]) if row["fund_type"] is not None else None,
+                "list_date": str(row["list_date"])[:10] if row["list_date"] else None,
+                "track_index": str(row["track_index"]) if row["track_index"] is not None else None,
                 "category": category,
                 "category_label": category_labels.get(category, category) if category else None,
                 "industry": primary,
@@ -293,11 +293,20 @@ class CategoryAgentService:
     """ETF 分类内嵌 Agent 服务：提示词配置、模型分析与受控变更应用。
 
     模型调用只读数据库并返回建议，不直接写库；页面手动变更由用户确认后、定时自动分类
-    只对未分类目标新代码筛选后，统一经 `apply_changes` 走与网页相同的后端校验入口。
-    provider 与连接工厂可注入用于测试。
+    只对未分类目标新代码筛选后，统一经 `apply_changes` 走与网页相同的后端校验入口
+    （`ClassificationWriter`，与 `ManageEtfClassification` 同一写路径，SOP §5）。
+    provider、连接工厂、market writer 与 catalog reader 均可注入用于测试。
     """
 
-    def __init__(self, provider_resolver=get_provider, conn_factory=get_conn) -> None:
+    def __init__(
+        self,
+        readers: Readers,
+        classification_writer: ClassificationWriter,
+        provider_resolver=get_provider,
+        conn_factory=get_conn,
+    ) -> None:
+        self._readers = readers
+        self._classification = classification_writer
         self._provider_resolver = provider_resolver
         self._conn_factory = conn_factory
 
@@ -307,7 +316,7 @@ class CategoryAgentService:
         从当前数据库元数据动态生成系统提示词与任务提示词；返回供应商默认值、
         环境变量密钥是否已配置（不返回密钥本身），只读、不调用外部模型。
         """
-        return build_prompt_bundle(self._conn_factory())
+        return build_prompt_bundle(self._readers, self._conn_factory())
 
     def chat(self, request: AgentChatRequest) -> AgentChatResult:
         """执行一次手动 Agent 分析/纠错/优化并返回受控变更建议（不写库）。
@@ -323,8 +332,8 @@ class CategoryAgentService:
             raise ValueError("message 不能为空")
         provider = self._provider_resolver(request.credentials.provider)
         conn = self._conn_factory()
-        system_prompt = build_system_prompt(conn)
-        scope = _scope_snapshot(conn, request.context)
+        system_prompt = build_system_prompt(self._readers, conn)
+        scope = _scope_snapshot(self._readers, conn, request.context)
         user_prompt = _user_prompt(message, request.context, scope)
         completion = provider.complete(
             system_prompt=system_prompt,
@@ -368,15 +377,15 @@ class CategoryAgentService:
         for index, change in enumerate(changes, 1):
             try:
                 if change.action == "set_classification":
-                    result = admin.save_category_association(change.payload, conn)
+                    result = self._classification.save_category_association(change.payload, conn)
                 elif change.action == "set_exposures":
-                    result = admin.save_industry_exposures(
+                    result = self._classification.save_industry_exposures(
                         str(change.payload["code"]),
                         change.payload["exposures"],
                         conn,
                     )
                 else:
-                    result = metadata_repo.set_board_industries(
+                    result = self._classification.set_board_industries(
                         str(change.payload["board"]),
                         [str(x) for x in change.payload["industries"]],
                         conn,
@@ -393,12 +402,3 @@ class CategoryAgentService:
         return {"applied": len(results), "results": results, "warnings": warnings}
 
 
-_SERVICE: CategoryAgentService | None = None
-
-
-def get_category_agent_service() -> CategoryAgentService:
-    """返回进程级分类 Agent 服务单例（延迟创建，默认 DeepSeek + 全局 DB 连接）。"""
-    global _SERVICE
-    if _SERVICE is None:
-        _SERVICE = CategoryAgentService()
-    return _SERVICE

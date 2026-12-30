@@ -12,9 +12,9 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from pentad.composition import get_application
 from pentad.core.contracts import MIN_RANK_SAMPLE
 from pentad.core.db import get_conn
-from pentad.finance.rankings import factors as factor_cache
 
 router = APIRouter(prefix="/api/rankings", tags=["rankings"])
 
@@ -218,12 +218,11 @@ def ranking_factors(
     date: Optional[str] = None,  # noqa: UP045
 ) -> dict[str, Any]:
     """某日展开行所需的因子明细（读模型缓存；首次构建会现算该日）。"""
-    conn = get_conn()
     sid = _strategy(strategy)
     day = _date(date)
     if not day:
         raise HTTPException(status_code=400, detail="date 必填")
-    data = factor_cache.get(conn, sid, day)
+    data = get_application().readers.rankings.factors(sid, day)
     if data is None:
         raise HTTPException(
             status_code=404,

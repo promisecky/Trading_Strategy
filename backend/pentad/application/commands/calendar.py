@@ -6,14 +6,17 @@ from typing import Any, Callable, Optional
 
 from pentad.application.runtime.watermarks import set_watermark
 from pentad.core.db import get_conn
-from pentad.finance.calendar.api import CalendarAPI
+from pentad.finance.calendar_api import CalendarReader, CalendarWriter
 
 Report = Optional[Callable[[str], None]]
 
 
 class RefreshCalendar:
-    def __init__(self, calendar: CalendarAPI) -> None:
+    """交易日历刷新用例：查询走 CalendarReader，联网刷新只走 CalendarWriter。"""
+
+    def __init__(self, calendar: CalendarReader, calendar_writer: CalendarWriter) -> None:
         self.calendar = calendar
+        self.calendar_writer = calendar_writer
 
     def last_trading_day(self, on_or_before: str) -> str | None:
         return self.calendar.last_trading_day(on_or_before)
@@ -30,7 +33,7 @@ class RefreshCalendar:
     def run(self, report: Report = None) -> dict[str, Any]:
         if report:
             report("刷新交易日历")
-        result = self.calendar.refresh(force=True)
+        result = self.calendar_writer.refresh(force=True)
         if not result.get("error"):
             coverage = self.calendar.coverage()
             set_watermark(get_conn(), "calendar", coverage.latest_trading_day)

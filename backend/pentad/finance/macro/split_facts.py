@@ -21,7 +21,7 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-from pentad.finance.data import store as analytics_repo
+from pentad.finance.macro.data import store as analytics_repo
 
 SPLIT_FACT_WINDOW_DAYS = 20
 SPLIT_EVENT_METHOD = "split"

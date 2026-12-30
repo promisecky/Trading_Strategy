@@ -14,7 +14,7 @@ from pentad.api.routers.ops import endpoints as ops_api
 from pentad.api.routers.pages import flows as flows_api
 from pentad.api.routers.pages import records as records_api
 from pentad.api.routers.pages import today as today_api
-from pentad.composition import build_application, build_services, ensure_schemas
+from pentad.composition import build_application, ensure_schemas
 from pentad.core.config import load_agent_env
 from pentad.follow.api import router as follow_router
 from pentad.scheduler import loop as scheduler_loop
@@ -32,7 +32,6 @@ app.add_middleware(
 def _startup() -> None:
     load_agent_env()
     ensure_schemas()
-    app.state.services = build_services()
     application = build_application()
     app.state.application = application
     scheduler_loop.start(application)

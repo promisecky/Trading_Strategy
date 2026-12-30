@@ -18,13 +18,21 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from pentad.application.queries.today import rebalance_calendar
+from pentad.application.queries.readers import Readers
+from pentad.application.queries.today.common import rebalance_calendar
 from pentad.core.db import get_conn
-from pentad.finance.allweather.api import get_api as get_allweather_api
-from pentad.finance.allweather.data.store import ATTACK_CASH, PURE_ATTACK, PURE_DEFENSE
-from pentad.finance.allweather.reasons import reason_text
-from pentad.finance.calendar.api import get_api as get_calendar_api
-from pentad.finance.today.data import repo as today_repo
+from pentad.finance.allweather_api import (
+    ATTACK_CASH,
+    PURE_ATTACK,
+    PURE_DEFENSE,
+    reason_text,
+)
+from pentad.finance.today_api import (
+    ATTACK_CASH_PREVIEW_KIND,
+    PREVIEW_KIND,
+    PURE_ATTACK_PREVIEW_KIND,
+    PURE_DEFENSE_PREVIEW_KIND,
+)
 
 EXECUTION_WINDOW_START = "14:30"
 EXECUTION_WINDOW_END = "15:00"
@@ -475,11 +483,12 @@ def _official_today(
 
 
 def _preview_today(
+    readers: Readers,
     conn: sqlite3.Connection,
     today: str,
-    preview_kind: str = today_repo.PREVIEW_KIND,
+    preview_kind: str = PREVIEW_KIND,
 ) -> tuple[Mapping[str, Any], str | None] | None:
-    snapshot = today_repo.latest(conn, preview_kind, today)
+    snapshot = readers.today.latest_snapshot(conn, preview_kind, today)
     if snapshot is None:
         return None
     payload = snapshot.get("payload")
@@ -530,15 +539,16 @@ def _latest_official_rebalance_section(
 
 
 def _resolve_section(
+    readers: Readers,
     moment: datetime,
     today: str,
     conn: sqlite3.Connection,
     calendar_fields: dict[str, Any],
     *,
     strategy: str | None = None,
-    preview_kind: str = today_repo.PREVIEW_KIND,
+    preview_kind: str = PREVIEW_KIND,
 ) -> TodayRebalanceSection:
-    api = get_allweather_api()
+    api = readers.allweather
     official_today = _official_today(api, today, strategy)
     if official_today is not None:
         view = _view_from_payload(official_today)
@@ -571,10 +581,10 @@ def _resolve_section(
             )
         return _latest_official_rebalance_section(today, api, strategy)
 
-    trading_day = get_calendar_api().is_trading_day(today)
+    trading_day = readers.calendar.is_trading_day(today)
     fixed_node = bool(calendar_fields.get("is_rebalance_day"))
     if trading_day:
-        preview = _preview_today(conn, today, preview_kind)
+        preview = _preview_today(readers, conn, today, preview_kind)
         if preview is not None:
             payload, snapshot_at = preview
             view = _view_from_payload(payload)
@@ -629,6 +639,7 @@ def _resolve_section(
 
 
 def rebalance(
+    readers: Readers,
     now: datetime | None = None,
     *,
     calendar_fields: dict[str, Any] | None = None,
@@ -641,12 +652,13 @@ def rebalance(
     moment = now or datetime.now()
     today = moment.date().isoformat()
     conn = get_conn()
-    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
-    section = _resolve_section(moment, today, conn, fields)
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(readers, today)
+    section = _resolve_section(readers, moment, today, conn, fields)
     return section.to_dict()
 
 
 def pure_attack_rebalance(
+    readers: Readers,
     now: datetime | None = None,
     *,
     calendar_fields: dict[str, Any] | None = None,
@@ -659,19 +671,21 @@ def pure_attack_rebalance(
     moment = now or datetime.now()
     today = moment.date().isoformat()
     conn = get_conn()
-    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(readers, today)
     section = _resolve_section(
+        readers,
         moment,
         today,
         conn,
         fields,
         strategy=PURE_ATTACK,
-        preview_kind=today_repo.PURE_ATTACK_PREVIEW_KIND,
+        preview_kind=PURE_ATTACK_PREVIEW_KIND,
     )
     return section.to_dict()
 
 
 def pure_defense_rebalance(
+    readers: Readers,
     now: datetime | None = None,
     *,
     calendar_fields: dict[str, Any] | None = None,
@@ -680,19 +694,21 @@ def pure_defense_rebalance(
     moment = now or datetime.now()
     today = moment.date().isoformat()
     conn = get_conn()
-    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(readers, today)
     section = _resolve_section(
+        readers,
         moment,
         today,
         conn,
         fields,
         strategy=PURE_DEFENSE,
-        preview_kind=today_repo.PURE_DEFENSE_PREVIEW_KIND,
+        preview_kind=PURE_DEFENSE_PREVIEW_KIND,
     )
     return section.to_dict()
 
 
 def attack_cash_rebalance(
+    readers: Readers,
     now: datetime | None = None,
     *,
     calendar_fields: dict[str, Any] | None = None,
@@ -701,13 +717,14 @@ def attack_cash_rebalance(
     moment = now or datetime.now()
     today = moment.date().isoformat()
     conn = get_conn()
-    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(today)
+    fields = calendar_fields if calendar_fields is not None else rebalance_calendar(readers, today)
     section = _resolve_section(
+        readers,
         moment,
         today,
         conn,
         fields,
         strategy=ATTACK_CASH,
-        preview_kind=today_repo.ATTACK_CASH_PREVIEW_KIND,
+        preview_kind=ATTACK_CASH_PREVIEW_KIND,
     )
     return section.to_dict()

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS pipeline_watermark (
+# ---- 表名字典 ----
+T_PIPELINE_WATERMARK = "pipeline_watermark"
+T_OPS_TASK_RUN = "ops_task_run"
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS {T_PIPELINE_WATERMARK} (
     dataset TEXT PRIMARY KEY,
     last_date TEXT,
     updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS ops_task_run (
+CREATE TABLE IF NOT EXISTS {T_OPS_TASK_RUN} (
     id TEXT PRIMARY KEY,
     task_key TEXT NOT NULL,
     task TEXT NOT NULL,
@@ -21,7 +25,7 @@ CREATE TABLE IF NOT EXISTS ops_task_run (
     result_json TEXT,
     error TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_ops_task_run_key ON ops_task_run (task_key, status);
+CREATE INDEX IF NOT EXISTS idx_ops_task_run_key ON {T_OPS_TASK_RUN} (task_key, status);
 """
 
 

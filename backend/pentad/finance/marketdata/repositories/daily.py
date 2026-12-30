@@ -21,7 +21,7 @@ def _same_value(left: Any, right: Any) -> bool:
 
 
 def _log_historical_daily_change(conn, *, code: str, repair_from: str, detail: str) -> None:
-    from pentad.finance.marketdata.changes import record_change
+    from pentad.finance.quality.changes import record_change
 
     try:
         with conn:

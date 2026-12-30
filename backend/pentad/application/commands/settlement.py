@@ -11,25 +11,31 @@ from typing import Any, Callable, Optional
 
 from pentad.application.runtime.watermarks import refresh_watermarks
 from pentad.core.db import get_conn
-from pentad.finance.allweather.api import AllWeatherAPI
-from pentad.finance.api import MacroAPI, MarketDataAPI, RankingAPI
-from pentad.finance.calendar.api import CalendarAPI
+from pentad.finance.allweather_api import AllWeatherWriter
+from pentad.finance.calendar_api import CalendarReader
+from pentad.finance.macro_api import MacroWriter
+from pentad.finance.marketdata_api import MarketDataReader, MarketDataWriter
+from pentad.finance.rankings_api import RankingWriter
 
 Report = Optional[Callable[[str], None]]
 
 
 class SettleTradingDay:
+    """盘后确认用例：只读的行情判定走 MarketDataReader，全部落库动作走各 Writer。"""
+
     def __init__(
         self,
-        calendar: CalendarAPI,
-        market: MarketDataAPI,
-        macro: MacroAPI,
-        rankings: RankingAPI,
-        allweather: AllWeatherAPI,
+        calendar: CalendarReader,
+        market_reader: MarketDataReader,
+        market_writer: MarketDataWriter,
+        macro: MacroWriter,
+        rankings: RankingWriter,
+        allweather: AllWeatherWriter,
         repair: Any = None,
     ) -> None:
         self.calendar = calendar
-        self.market = market
+        self.market_reader = market_reader
+        self.market_writer = market_writer
         self.macro = macro
         self.rankings = rankings
         self.allweather = allweather
@@ -39,7 +45,7 @@ class SettleTradingDay:
         if not self.calendar.is_trading_day(day):
             raise ValueError(f"不是交易日: {day}")
         today = (now or datetime.now()).date().isoformat()
-        if day == today and not self.market.final_bar_ready(now):
+        if day == today and not self.market_reader.final_bar_ready(now):
             raise RuntimeError(f"{day} 的 16:15 终值 K 线尚未就绪")
 
         steps: list[dict[str, Any]] = []
@@ -51,11 +57,16 @@ class SettleTradingDay:
             steps.append({"name": name, "result": result})
             return result
 
-        daily = step("ETF 日线终值", lambda: self.market.ensure_daily(day, codes=self.market.active_codes()))
+        daily = step(
+            "ETF 日线终值",
+            lambda: self.market_writer.ensure_daily(
+                day, codes=self.market_reader.active_codes()
+            ),
+        )
         if isinstance(daily, dict) and daily.get("blocked"):
             raise RuntimeError("ETF 日线抓取被限流，稍后重试")
-        step("指数日线", lambda: self.market.ensure_index(day))
-        step("复权审计", self.market.audit_adjustments)
+        step("指数日线", lambda: self.market_writer.ensure_index(day))
+        step("复权审计", self.market_writer.audit_adjustments)
         repaired = (
             self.repair.refresh_pending(end=day, now=now, report=report, check_quality=True)
             if self.repair is not None

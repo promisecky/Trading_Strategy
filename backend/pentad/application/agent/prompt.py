@@ -17,17 +17,15 @@ from pentad.application.agent.providers import (
     _resolve_api_key,
 )
 from pentad.application.queries.etf_category_config import category_config
+from pentad.application.queries.readers import Readers
 from pentad.core.db import get_conn
-from pentad.finance.marketdata.repositories import metadata as metadata_repo
 
 PROMPT_VERSION = "etf-classification-agent-v2"
 
 
-def _metadata_snapshot(conn: Any) -> dict[str, Any]:
-    categories = [item.to_dict() for item in metadata_repo.list_categories(conn)]
-    industries = [item.to_dict() for item in metadata_repo.list_industries(conn)]
-    boards = metadata_repo.board_definitions(conn)
-    return {"categories": categories, "industries": industries, "boards": boards}
+def _metadata_snapshot(readers: Readers, conn: Any) -> dict[str, Any]:
+    """元数据快照经注入的 `ClassificationReader` 读取（categories/industries/boards，含 to_dict 形状）。"""
+    return readers.classification.metadata_snapshot(conn)
 
 
 def build_task_prompts() -> dict[str, str]:
@@ -48,15 +46,15 @@ def build_task_prompts() -> dict[str, str]:
     }
 
 
-def build_system_prompt(conn: Any | None = None) -> str:
+def build_system_prompt(readers: Readers, conn: Any | None = None) -> str:
     """构造系统提示词：规则/动作/协议等稳定内容在前，易变的元数据快照放在最后。
 
     这种排列让 DeepSeek 自动前缀缓存在元数据不变时命中整段系统提示词；
     即使元数据被页面修改，前面的规则与协议前缀仍尽量保持命中。
     """
     conn = conn or get_conn()
-    meta = _metadata_snapshot(conn)
-    config = category_config(conn)
+    meta = _metadata_snapshot(readers, conn)
+    config = category_config(readers, conn)
     rules = config["rules"]
     categories_text = json.dumps(meta["categories"], ensure_ascii=False, separators=(",", ":"))
     industries_text = json.dumps(
@@ -194,7 +192,7 @@ def build_response_protocol() -> dict[str, Any]:
     }
 
 
-def build_prompt_bundle(conn: Any | None = None) -> dict[str, Any]:
+def build_prompt_bundle(readers: Readers, conn: Any | None = None) -> dict[str, Any]:
     conn = conn or get_conn()
     configured = _resolve_api_key(AgentCredentials()) is not None
     return {
@@ -211,9 +209,9 @@ def build_prompt_bundle(conn: Any | None = None) -> dict[str, Any]:
         "default_model": DEFAULT_MODEL,
         "default_base_url": _normalize_base_url(DEFAULT_BASE_URL),
         "env_api_key_configured": configured,
-        "system_prompt": build_system_prompt(conn),
+        "system_prompt": build_system_prompt(readers, conn),
         "task_prompts": build_task_prompts(),
         "response_protocol": build_response_protocol(),
-        "metadata_snapshot": _metadata_snapshot(conn),
+        "metadata_snapshot": _metadata_snapshot(readers, conn),
     }
 

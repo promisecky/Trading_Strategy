@@ -55,8 +55,8 @@ _JOBS: tuple[dict[str, Any], ...] = (
         "python_impl": [
             "pentad.application.agent.service.CategoryAgentService.chat",
             "pentad.application.agent.service.CategoryAgentService.apply_changes",
-            "pentad.finance.marketdata.repositories.classification_admin.save_category_association",
-            "pentad.finance.marketdata.repositories.classification_admin.save_industry_exposures",
+            "pentad.finance.classification.repositories.classification_admin.save_category_association",
+            "pentad.finance.classification.repositories.classification_admin.save_industry_exposures",
         ],
         "prefixes": ("etf_auto_classify:",),
     },

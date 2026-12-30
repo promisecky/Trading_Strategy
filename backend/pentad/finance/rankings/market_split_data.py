@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pentad.finance.data import store as macro_store
+from pentad.finance.macro.data import store as macro_store
 from pentad.finance.rankings.market_split_factor import (
     SPLIT_MARKET_WINDOW_DAYS,
     MarketSplitFactor,

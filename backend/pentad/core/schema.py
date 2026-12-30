@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS app_meta (
+# ---- 表名字典 ----
+T_APP_META = "app_meta"
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS {T_APP_META} (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL

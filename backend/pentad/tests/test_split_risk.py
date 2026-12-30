@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from pentad.composition import ensure_schemas
-from pentad.finance.marketdata.categories import BOARD_LINKED_INDUSTRIES
+from pentad.finance.classification.categories import BOARD_LINKED_INDUSTRIES
 from pentad.finance.rankings import build as ranking_build
 from pentad.finance.rankings.constants import ATTACK_RULE_VERSION
 from pentad.finance.rankings.numpy_tasks import run_rankings_numpy

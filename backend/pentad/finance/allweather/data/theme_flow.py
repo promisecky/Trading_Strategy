@@ -27,7 +27,7 @@ from pentad.finance.allweather.engine.factors.theme import (
     THEME_MIN_CONSTITUENTS,
 )
 from pentad.finance.allweather.engine.sizing import theme_risk_multipliers_from_growth
-from pentad.finance.marketdata.repositories.categories import (
+from pentad.finance.classification.repositories.categories import (
     category_revision,
     industry_theme_codes,
 )

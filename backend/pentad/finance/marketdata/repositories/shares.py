@@ -64,7 +64,7 @@ def upsert_day(date: str, shares_by_code: dict[str, float], known_codes: set[str
         )
     historical = bool(max_before and date < max_before and (changed_codes or inserted_codes))
     if historical:
-        from pentad.finance.marketdata.changes import record_change
+        from pentad.finance.quality.changes import record_change
 
         record_change(
             conn,
@@ -158,7 +158,7 @@ def upsert_scales(events: list[dict[str, Any]]) -> int:
     if not changed:
         return len(events)
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    from pentad.finance.marketdata.changes import record_change
+    from pentad.finance.quality.changes import record_change
 
     with conn:
         conn.executemany(

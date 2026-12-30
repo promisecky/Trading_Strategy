@@ -27,3 +27,22 @@ class RankingService:
 
     def factors(self, strategy: str, day: str) -> dict[str, Any] | None:
         return factor_store.get(get_conn(), strategy, day)
+
+    def build_intraday(
+        self,
+        conn: Any,
+        day: str,
+        live_quotes: dict[str, Any],
+        macro: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """盘中排名计算（不落库）：委托 `build.build_intraday_rankings`，口径与其完全一致。"""
+        return build.build_intraday_rankings(conn, day, live_quotes, macro=macro)
+
+    def annotate_rows(
+        self,
+        strategy: str,
+        rows: list[dict[str, Any]],
+        held_weights: dict[str, float],
+    ) -> list[dict[str, Any]]:
+        """读时给排名行补持仓/入选标记（纯计算）：委托 `build.annotate_rows`。"""
+        return build.annotate_rows(strategy, rows, held_weights)

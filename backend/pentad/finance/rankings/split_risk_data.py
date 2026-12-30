@@ -11,8 +11,8 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pentad.finance.marketdata.categories import BROAD, INDUSTRY_THEME
-from pentad.finance.marketdata.repositories import metadata as metadata_repo
+from pentad.finance.classification.categories import BROAD, INDUSTRY_THEME
+from pentad.finance.classification.repositories import metadata as metadata_repo
 from pentad.finance.rankings.split_risk import (
     SPLIT_ACTIVE_DAYS,
     SPLIT_BATCH_WINDOW,

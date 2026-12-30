@@ -5,13 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from pentad.application.queries.readers import Readers
 from pentad.application.queries.today.common import _now, _today
 from pentad.core.db import get_conn
-from pentad.finance.allweather.api import get_api as get_allweather_api
-from pentad.finance.calendar.api import get_api as get_calendar_api
-from pentad.finance.today.data import repo as today_repo
-from pentad.finance.today.sampling import intraday
-from pentad.finance.today.view import settled
+from pentad.finance.today_api import RANKING_INTERVAL_SEC, RETENTION_DAYS
 
 
 def _session(moment: datetime, trading_day: bool) -> str:
@@ -29,24 +26,26 @@ def _session(moment: datetime, trading_day: bool) -> str:
     return "closed"
 
 
-def _latest_fact_day(conn: Any) -> str | None:
-    return settled.latest_ranking_day(conn) or settled.latest_macro_day(conn)
+def _latest_fact_day(readers: Readers, conn: Any) -> str | None:
+    reader = readers.today
+    return reader.latest_ranking_day(conn) or reader.latest_macro_day(conn)
 
 
-def status(now: datetime | None = None) -> dict[str, Any]:
+def status(readers: Readers, now: datetime | None = None) -> dict[str, Any]:
+    """今日页时间状态 section；依赖全部来自注入的 `Readers`（只读）。"""
     moment = _now(now)
     today = _today(moment)
-    calendar = get_calendar_api()
+    calendar = readers.calendar
     trading_day = calendar.is_trading_day(today)
     conn = get_conn()
-    snapshot = intraday.snapshot(conn, now=moment, read_only=True)
+    snapshot = readers.today.intraday_snapshot(conn, now=moment)
     snapshot_today = str(snapshot.get("trade_date") or "")[:10] == today
     snapshot_ready = snapshot_today and (
         bool(snapshot.get("points")) or snapshot.get("breadth60") is not None
     )
-    official = get_allweather_api().latest_official(today)
+    official = readers.allweather.latest_official(today)
     official_date = (official or {}).get("date")
-    data_date = _latest_fact_day(conn) or official_date
+    data_date = _latest_fact_day(readers, conn) or official_date
     session = _session(moment, trading_day)
     settlement_pending = bool(
         trading_day and session == "closed" and (official_date is None or official_date < today)
@@ -75,6 +74,6 @@ def status(now: datetime | None = None) -> dict[str, Any]:
         "is_trading": bool(snapshot.get("is_trading")),
         "next_sample_at_ms": snapshot.get("next_sample_at_ms"),
         "sample_interval_sec": snapshot.get("sample_interval_sec"),
-        "ranking_interval_sec": today_repo.RANKING_INTERVAL_SEC,
-        "retention_days": today_repo.RETENTION_DAYS,
+        "ranking_interval_sec": RANKING_INTERVAL_SEC,
+        "retention_days": RETENTION_DAYS,
     }
