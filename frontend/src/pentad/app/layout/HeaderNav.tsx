@@ -5,7 +5,6 @@ import {
   CALENDAR_PATH,
   DOCS_PATH,
   FLOWS_PATH,
-  FOLLOW_PATH,
   PENTAD_BASE,
   RECORDS_PATH,
   SCHEDULE_PATH,
@@ -39,7 +38,6 @@ export default function HeaderNav() {
 
   return (
     <Space size={18}>
-      <Link to={FOLLOW_PATH} style={navStyle(pathname === FOLLOW_PATH)}>跟投与回测</Link>
       <Link to={TODAY_PATH} style={navStyle(todayActive)}>
         今日
       </Link>

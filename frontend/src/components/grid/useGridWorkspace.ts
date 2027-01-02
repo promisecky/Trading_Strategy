@@ -26,17 +26,27 @@ export function useGridWorkspace() {
   const [suggests, setSuggests] = useState<GridSearchItem[]>([])
   const [suggestFor, setSuggestFor] = useState('')  // 候选对应的关键词, 防旧结果闪存
   const [activeIdx, setActiveIdx] = useState(0)
+  const loadSeq = useRef(0)
+  const planSeq = useRef(0)
   const searchSeq = useRef(0)          // 请求序号: 只让最新一次请求写状态
   const searchAbort = useRef<AbortController | null>(null)
 
   const patch = useCallback((p: Partial<Form>) => setForm(f => ({ ...f, ...p })), [])
+  function editCode(code: string) {
+    ++loadSeq.current
+    ++planSeq.current
+    setPlanning(false)
+    setLoading(false)
+    setNotice('')
+    patch({ code })
+  }
   const meta = kline?.meta
   const bars = useMemo(() => kline?.bars ?? [], [kline])
   const plan: GridPlan | null = resp?.plan ?? null
   const priceDec = (meta?.tick ?? 0.01) < 0.01 ? 3 : 2
   const fmtPrice = (x?: number | null) => (x == null ? '-' : x.toFixed(priceDec))
   const dirty = !!resp && computedKey !== keyOf(form)
-  const mismatch = !!meta && !!form.code && meta.code !== form.code
+  const mismatch = !!meta && meta.code !== form.code
   const typed = form.code.trim()
   const visibleSuggests = suggestFor === typed ? suggests : []  // 关键词一改就不再展示旧候选
 
@@ -50,10 +60,15 @@ export function useGridWorkspace() {
   }, [])
 
   const loadCode = useCallback(async (code: string, refresh = false) => {
+    const seq = ++loadSeq.current
+    ++planSeq.current
+    setPlanning(false); setComputedCfg(null); setRangeStack([]); setKline(null); setNotice('')
     setLoading(true); setError(''); setResp(null); setComputedKey(null); setPlanError('')
     try {
       const inst = await fetchGridInstrument(code, refresh)
       const kl = await fetchGridKline(inst.meta.code)
+      if (seq !== loadSeq.current) return false
+      if (inst.meta.code !== kl.meta.code || !kl.bars.length) throw new Error('行情代码不符或无日线，请重新加载')
       setKline(kl)
       const last = kl.bars[kl.bars.length - 1]?.date ?? ''
       const first = kl.bars[0]?.date ?? ''
@@ -70,17 +85,20 @@ export function useGridWorkspace() {
         replayStart: replayStart > selEnd ? replayStart : (last ? shiftDate(last, 1) : ''),
         stampBp: kl.meta.kind === 'etf' ? 0 : 5,
       })
+      return true
     } catch (e) {
+      if (seq !== loadSeq.current) return false
       setError(e instanceof Error ? e.message : '加载失败')
       setKline(null)
       return null
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }, [patch])
 
   const runPlan = useCallback(async (cfg: Form) => {
     if (!cfg.code || !cfg.selStart || !cfg.selEnd || !cfg.replayStart) return
+    const seq = ++planSeq.current
     setPlanning(true); setPlanError('')
     try {
       const r = await postGridPlan({
@@ -89,15 +107,18 @@ export function useGridWorkspace() {
         slippage_bp: cfg.slippageBp, stamp_tax_bp: cfg.stampBp,
         stop_mode: cfg.stopMode, stop_pct: cfg.stopPct, keep_lots: cfg.keepLots,
       })
+      if (seq !== planSeq.current) return
+      if (r.meta.code !== cfg.code) throw new Error('回放代码不符，已丢弃结果')
       setResp(r)
       setComputedKey(keyOf(cfg))
       setComputedCfg(cfg)
     } catch (e) {
+      if (seq !== planSeq.current) return
       setPlanError(e instanceof Error ? e.message : '计算失败')
       setResp(null)
       setComputedKey(null)
     } finally {
-      setPlanning(false)
+      if (seq === planSeq.current) setPlanning(false)
     }
   }, [])
 
@@ -175,7 +196,7 @@ export function useGridWorkspace() {
       keepLots: item.keep_lots ?? 0,
     }
     setForm(cfg)
-    await loadCode(cfg.code)
+    if (!await loadCode(cfg.code)) return
     setForm(cfg)
     setNotice(`已切换: ${item.title}`)
     void runPlan(cfg)
@@ -200,15 +221,18 @@ export function useGridWorkspace() {
   }
 
   const removeSaved = async (item: GridSaved) => {
+    if (!window.confirm(`确认删除方案「${item.title}」？`)) return
     try {
       await deleteGridConfig(item.id)
       void refreshSaved()
     } catch {
-      /* 删除失败保持列表 */
+      setPlanError('删除失败，方案仍然保留')
     }
   }
 
   const btnReason = useMemo(() => {
+    if (loading) return '正在加载行情'
+    if (!Number.isFinite(form.capital) || form.capital <= 0) return '请输入有效本金'
     if (!meta) return '先加载代码'
     if (mismatch) return `输入框是 ${form.code || '空'}, 当前行情是 ${meta.code}; 先点「加载日K」`
     if (!form.selStart || !form.selEnd) return '请填写定价区间'
@@ -216,7 +240,7 @@ export function useGridWorkspace() {
     if (!form.replayStart) return '请填写回放开始日'
     if (form.replayStart <= form.selEnd) return '回放开始日必须严格晚于定价区间终点'
     return ''
-  }, [meta, mismatch, form])
+  }, [meta, mismatch, form, loading])
 
   const onSelectRange = useCallback((s: string, e: string) => {
     // 先快照当前区间(可撤销), 再应用框选
@@ -260,11 +284,11 @@ export function useGridWorkspace() {
   const metrics = plan?.replay?.metrics
   const sizing = plan?.sizing
   const guide = plan?.guidance
-  const showPlan = !!plan && !!plan.grid && !!plan.grade && !mismatch
+  const showPlan = !dirty && !!plan && !!plan.grid && !!plan.grade && !mismatch
 
   return { form, setForm, loading, error, planning, resp, computedCfg, selectMode, setSelectMode, rangeStack,
     planError, saved, saveTitle, setSaveTitle, notice, openList, setOpenList, searching, activeIdx,
-    setActiveIdx, patch, meta, bars, plan, priceDec, fmtPrice, dirty, mismatch, typed,
+    setActiveIdx, editCode, patch, meta, bars, plan, priceDec, fmtPrice, dirty, mismatch, typed,
     visibleSuggests, loadCode, runPlan, pickSymbol, onSearchKey, applySaved, saveCurrent,
     removeSaved, btnReason, onSelectRange, undoRange, restoreComputed, lineRows, metrics, sizing,
     guide, showPlan }

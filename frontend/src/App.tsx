@@ -35,7 +35,7 @@ export default function App() {
       <ErrorBoundary>
         <Routes>
         <Route element={<Layout />}>
-          <Route path="/" element={<Navigate to="/resonance" replace />} />
+          <Route path="/" element={<Navigate to="/v10" replace />} />
 
           {/* 策略 1: ETF 择时策略(择时总览 / 走势对比 / 组合回测 同属一个策略) */}
           <Route element={<SectionLayout tabs={SECTION_TABS.etfTiming} />}>

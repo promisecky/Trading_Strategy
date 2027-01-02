@@ -40,7 +40,7 @@ export default function GridResults(workspace: GridWorkspace) {
             )}
           </div>
 
-          {!showPlan ? (
+          {dirty ? <p role="status" className="text-amber-300 text-sm">旧挂单价与份数已隐藏，请重新计算并回放。</p> : !showPlan ? (
             <div className="bg-gray-900 border border-red-500/30 rounded-lg p-4 text-sm text-red-400">
               不出线: {plan.block_reason || '数据不足'}
             </div>

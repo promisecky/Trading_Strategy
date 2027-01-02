@@ -12,12 +12,13 @@ function read(storage: string) {
     const raw = localStorage.getItem(storage)
     if (!raw) return { shelf: empty, error: '' }
     const shelf: V10Shelf = JSON.parse(raw)
-    if (typeof shelf.active !== 'string' || !Array.isArray(shelf.accounts)
+    if (!shelf || typeof shelf.active !== 'string' || !Array.isArray(shelf.accounts)
+      || new Set(shelf.accounts.map(a => a.id)).size !== shelf.accounts.length
       || (shelf.active && !shelf.accounts.some(a => a.id === shelf.active))
-      || !shelf.accounts.every(a => a?.id && typeof a.name === 'string'
+      || !shelf.accounts.every(a => typeof a?.id === 'string' && a.id && typeof a.name === 'string'
       && (a.expiry_after === undefined || typeof a.expiry_after === 'string')
       && accountKey(a.candidate ? 'R32-I' : a.leader ? 'R22' : 'V10') === storage && !(a.candidate && a.leader)
-      && Number.isSafeInteger(a.budget) && Array.isArray(a.receipts)
+      && Number.isSafeInteger(a.budget) && a.budget > 0 && Number.isSafeInteger(a.revision) && a.revision >= 0 && Array.isArray(a.receipts)
       && ['simulation', 'confirmed'].includes(a.mode))) throw new Error()
     return { shelf, error: '' }
   } catch {
@@ -45,7 +46,7 @@ async function replay(p: V10Profile, market: V10Overview) {
 }
 
 function key(p?: V10Profile, m?: V10Overview) {
-  return ['v10', 'follow', m?.version, p?.id, p?.revision, p?.mode, p?.expiry_after, m?.plan.asof, m?.plan.blocked, m?.plan.next]
+  return ['v10', 'follow', m?.version, p?.id, p?.budget, p?.start_date, p?.revision, p?.mode, p?.expiry_after, m?.plan.asof, m?.plan.blocked, m?.plan.next]
 }
 
 export function useV10Follow(strategy: V10Strategy, market?: V10Overview) {
@@ -58,13 +59,14 @@ export function useV10Follow(strategy: V10Strategy, market?: V10Overview) {
   useEffect(() => {
     function changed(e: StorageEvent) {
       if (!e.key || e.key === storage) {
+        void client.invalidateQueries({ queryKey: ['v10', 'follow', strategy] })
         set(read(storage))
         fail('其他页面修改了跟投记录，已重新读取。请重新核对当前账户。')
       }
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
-  }, [storage])
+  }, [storage, client, strategy])
   const query = useQuery({
     queryKey: key(selected, market),
     queryFn: () => replay(selected!, market!),

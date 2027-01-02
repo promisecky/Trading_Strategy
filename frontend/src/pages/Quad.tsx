@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { fetchQuadActions, fetchQuadBacktest, fetchQuadOverview, fetchQuadScheduled, refreshQuad } from '../api/client'
 import { QuadControlPanel, QuadAuditPanel, QuadFindings } from '../components/quad/QuadAudit'
 import { QuadEquity, QuadKline } from '../components/quad/QuadCharts'
@@ -18,16 +18,26 @@ export default function Quad() {
     staleTime: 60_000,
     refetchInterval: (q) => ((q.state.data as { refresh?: { running: boolean } } | undefined)?.refresh?.running ? 4000 : false),
   })
+  const client = useQueryClient()
+  const refresh = useMutation({
+    mutationFn: refreshQuad,
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['quadOverview'] })
+    },
+  })
+  const running = !!ov.data?.refresh.running || refresh.isPending
+  const stamp = [ov.data?.last_refresh?.at, ov.data?.instruments.map(i => i.last)]
   const bt = useQuery({
-    queryKey: ['quadBacktest', code],
+    queryKey: ['quadBacktest', code, ...stamp],
     queryFn: () => fetchQuadBacktest(code),
-    enabled: ov.data?.ready ?? false,
+    enabled: !!ov.data?.ready && !running,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   })
   const sched = useQuery({ queryKey: ['quadScheduled'], queryFn: fetchQuadScheduled, staleTime: 60_000 })
   const acts = useQuery({
-    queryKey: ['quadActions'],
+    queryKey: ['quadActions', ...stamp],
+    enabled: !!ov.data?.ready && !running,
     queryFn: fetchQuadActions,
     staleTime: 60_000,
     refetchInterval: ov.data?.refresh.running ? 6000 : false,
@@ -44,24 +54,33 @@ export default function Quad() {
     confirmDays: d?.params.confirm_days as number | undefined,
   }), [inst, d])
 
-  const start = (full: boolean) => { void refreshQuad(full) }
+  const start = (full: boolean) => refresh.mutate(full)
+  const failed = ov.isError || acts.isError || refresh.isError || !!ov.data?.refresh.error
+  const partial = acts.data?.items.some(i => !i.ready || !i.action || i.error || !i.as_of
+    || i.as_of !== ov.data?.instruments.find(x => x.code === i.code)?.last)
+  const inconsistent = new Set(acts.data?.items.map(i => i.as_of)).size > 1
+    || new Set(acts.data?.items.map(i => i.code)).size !== acts.data?.items.length
+  const blocked = inconsistent || running || failed || !acts.data?.items.length || partial
+    || acts.data?.items.length !== ov.data?.instruments.length
+  if (ov.isLoading) return <p role="status">正在核对四只 ETF 的行情…</p>
+  if (ov.isError) return <button onClick={() => void ov.refetch()}>行情读取失败，点击重试</button>
 
   return (
     <div className="space-y-3">
       <div className="flex items-start gap-3 flex-wrap">
         <div>
-          <h2 className="text-lg font-bold text-white">四标的分型择时 · 第一性原理</h2>
+          <h2 className="text-lg font-bold text-white">四宽基 · 估值与趋势</h2>
           <p className="text-xs text-gray-500 mt-1">
             沪深300/中证500 = 估值回归(赚 PB 分位极端偏离后的均值回归); 创业板50/科创50 = 趋势确认(赚少数几段大趋势).
-            独立数据体系(quad_*), 与 ETF/价值回归/寻底互不影响.
+            先核对执行日期，点选标的查看触发原因。各标的独立计算，仓位请按各自预算核对。
           </p>
         </div>
         <div className="ml-auto flex gap-2 flex-wrap text-xs">
-          <button onClick={() => start(false)} disabled={ov.data?.refresh.running}
+          <button onClick={() => start(false)} disabled={running}
             className="px-3 py-1.5 rounded bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500 disabled:opacity-50">
             增量刷新(日更)
           </button>
-          <button onClick={() => start(true)} disabled={ov.data?.refresh.running}
+          <button onClick={() => start(true)} disabled={running}
             className="px-3 py-1.5 rounded bg-sky-600/20 text-sky-200 border border-sky-600/50 hover:bg-sky-600/30 disabled:opacity-50">
             全量刷新 + 数据体检
           </button>
@@ -69,7 +88,11 @@ export default function Quad() {
       </div>
 
       {/* 首屏: 下一交易日操作指引(四标的汇总) */}
-      <QuadActionBar data={acts.data} code={code} onSelect={setCode} />
+      {refresh.data?.reason && <p role="status">{refresh.data.reason}</p>}
+      {blocked ? <p role="status" className="text-amber-300 text-sm">
+        {failed ? '更新或操作指引读取失败' : running || acts.isFetching ? '正在更新' : '行情或信号未齐'}，暂停展示操作指引。
+        {failed && <button className="underline" onClick={() => { refresh.reset(); void acts.refetch(); void ov.refetch() }}>重新读取</button>}
+      </p> : <QuadActionBar data={acts.data} code={code} onSelect={setCode} />}
 
       {/* 状态条: 数据/调度 */}
       <div className="bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-[11px] text-gray-500 flex items-center gap-3 flex-wrap">
@@ -136,7 +159,7 @@ export default function Quad() {
             </div>
           ) : (
             <>
-              <QuadGuidanceCard data={d} />
+              {!blocked && d.state.as_of === inst?.last && <QuadGuidanceCard data={d} />}
               <QuadStatePanel data={d} />
               <QuadMetricCards m={d.metrics} b={d.benchmark} />
 

@@ -144,11 +144,11 @@ function Workspace({ strategy }: { strategy: V10Strategy }) {
   const { selected, busy, save } = follow
   const [adding, setAdding] = useState(false)
   const data = selected ? follow.query.data : archive || follow.error ? undefined : market
-  const bad = query.isError || refresh.isError
+  const bad = query.isError || refresh.isError || !!market?.update?.failed
   useFollowRefresh(market?.plan, !!selected && !adding && !busy && !query.isError && !refresh.isPending, refresh.mutate)
   return <div className="v10">
     <header className="v-row">
-      <h1>{archive ? '原跟投账本 · ' + strategy : 'ETF 组合 · R32-I 国债防守'}</h1>
+      <h1>{archive ? '原跟投账本 · ' + strategy : '股金债组合 · R32-I 国债防守'}</h1>
       {archive && <Link className="link" to="/v10">返回 ETF 组合</Link>}
       {market && !archive && !selected && <span>模拟回测 {market.daily[0].date} — {market.plan.asof} · {num(market.daily.length, 0)} 个交易日</span>}
       <div className="v-row right">
@@ -159,6 +159,11 @@ function Workspace({ strategy }: { strategy: V10Strategy }) {
     </header>
     {market?.update?.failed && <p className="notice" role="alert">最近一次更新失败 · {market.update.message}</p>}
     {archive && <p className="notice">原跟投账本与 R32-I 分开保存，请勿合并委托。</p>}
+    {!archive && !adding && !selected && !follow.error && <div className="v-row notice">
+      <span>当前为历史模拟。跟投请从现金起步，选择成交账后按券商回单记账。</span>
+      {follow.shelf.accounts.length > 0 && <button className="link" disabled={!market || busy || bad}
+        onClick={() => follow.choose(follow.shelf.accounts[0].id)}>返回最近保存的账户 · {follow.shelf.accounts[0].name}</button>}
+    </div>}
     <details className="desk-help">
       <summary>行情自动更新与分批核单说明</summary>
       <p>交易日自动更新 · 北京时间 08:50、16:50、19:50、21:50、23:50 · 服务启动补查</p>
@@ -167,8 +172,8 @@ function Workspace({ strategy }: { strategy: V10Strategy }) {
     </details>
     {!archive && !selected && !adding && !busy && <PreviousBooks />}
     {query.isPending && <p className="notes">核验行情、回放组合交易中…</p>}
-    {bad && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}
-      <button className="link" onClick={() => query.refetch()}>重新读取</button></p>}
+    {(query.isError || refresh.isError) && <p role="alert" className="notice">{query.error?.message || refresh.error?.message}
+      <button className="link" onClick={() => refresh.isError ? refresh.mutate() : void query.refetch()}>重试</button></p>}
     {refresh.isSuccess && <p role="status" className="fresh">{refresh.data.message}</p>}
     {market && <Accounts market={market} {...follow} adding={adding} toggle={setAdding}
       canActivate={!bad && !market.plan.blocked && !refresh.isPending && !query.isFetching && !follow.query.isFetching

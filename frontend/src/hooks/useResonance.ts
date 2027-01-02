@@ -1,4 +1,4 @@
-import { useQuery, keepPreviousData } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { fetchResonance, fetchResonanceDay, fetchEtfHistory, ETF_DATA_START } from '../api/client'
 import { cacheGet, cacheSet, cacheValid, mergeByDate, settledData } from '../utils/idbCache'
 import { CACHE_SCHEMA, type ResonanceOverview, type ResonanceHistoryPoint, type EtfHistoryResponse, type KlinePoint, type DailySignal } from '../api/types'
@@ -24,7 +24,6 @@ export function useResonance(code = '510300') {
   return useQuery({
     queryKey: ['resonance', code],
     queryFn: () => fetchResonanceCached(code),
-    placeholderData: keepPreviousData,
     refetchInterval: false,
     refetchIntervalInBackground: false,
   })
@@ -35,7 +34,6 @@ export function useResonanceDay(code: string, date: string | null) {
     queryKey: ['resonance', code, 'day', date],
     queryFn: () => fetchResonanceDay(code, date as string),
     enabled: !!date,
-    placeholderData: keepPreviousData,
     refetchInterval: false,
     refetchIntervalInBackground: false,
   })
@@ -62,9 +60,8 @@ async function fetchEtfHistoryCached(code: string, days: number): Promise<EtfHis
 
 export function useEtfHistory(code: string, days = 3200) {
   return useQuery({
-    queryKey: ['etfHistory', code],
+    queryKey: ['etfHistory', code, days],
     queryFn: () => fetchEtfHistoryCached(code, days),
-    placeholderData: keepPreviousData,
     staleTime: 5 * 60 * 1000,
   })
 }

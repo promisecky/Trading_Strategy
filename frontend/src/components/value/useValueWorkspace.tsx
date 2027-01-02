@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useQuery, useQueries } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery, useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   fetchValueOverview, fetchValueBacktest, fetchValuePool, fetchValueActivePool, fetchValueKline, fetchValueIndicators,
   fetchValueScheduled, fetchValueStockTrades, fetchDataJobs, startDataJob,
@@ -7,7 +7,7 @@ import {
 
 export function useValueWorkspace() {
   const [tab, setTab] = useState<'pool' | 'backtest' | 'kline' | 'admin'>('pool')
-  const [poolView, setPoolView] = useState<'preview' | 'active'>('preview')
+  const [poolView, setPoolView] = useState<'preview' | 'active'>('active')
   const [klineCodes, setKlineCodes] = useState<string[]>([])
   const [range, setRange] = useState<{ start?: string; end?: string }>({})
   const btStart = range.start && range.start >= '2018-01-01' ? range.start : '2018-01-01'
@@ -20,7 +20,10 @@ export function useValueWorkspace() {
   })
   const poolQ = useQuery({ queryKey: ['valuePool'], queryFn: fetchValuePool, staleTime: 5 * 60_000, refetchOnWindowFocus: false })
   const activePoolQ = useQuery({ queryKey: ['valueActivePool'], queryFn: fetchValueActivePool, staleTime: 5 * 60_000, refetchOnWindowFocus: false })
-  const jobsQ = useQuery({ queryKey: ['dataJobs'], queryFn: fetchDataJobs, refetchInterval: tab === 'admin' ? 5000 : false })
+  const client = useQueryClient()
+  const [jobId, track] = useState('')
+  const [message, report] = useState('')
+  const jobsQ = useQuery({ queryKey: ['dataJobs'], queryFn: fetchDataJobs, refetchInterval: jobId || tab === 'admin' ? 5000 : false })
   const scheduledQ = useQuery({
     queryKey: ['valueScheduled'],
     queryFn: fetchValueScheduled,
@@ -38,7 +41,27 @@ export function useValueWorkspace() {
   }
 
   const ov = overview.data
-  const runJob = (task: string) => startDataJob({ task })
+  const current = jobsQ.data?.find(job => job.id === jobId)
+  useEffect(() => {
+    if (!current || !['success', 'failed'].includes(current.status)) return
+    track('')
+    report(current.status === 'failed' ? current.error || '任务失败，请检查数据管理' : '任务完成')
+    void client.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith('value') })
+  }, [client, current])
+  async function runJob(task: string) {
+    if (jobId) return
+    track('starting')
+    report('正在提交任务…')
+    try {
+      const result = await startDataJob({ task })
+      track(result.job_id)
+      report('任务已提交，可在数据管理查看进度')
+      void jobsQ.refetch()
+    } catch (error) {
+      track('')
+      report(error instanceof Error ? error.message : '提交失败')
+    }
+  }
 
   const cards = poolQ.data?.cards ?? []
   const activeCards = activePoolQ.data?.cards ?? []
@@ -85,24 +108,26 @@ export function useValueWorkspace() {
 
 
   // 标题与 tab 栏对所有分支复用(包括价值回归数据未就绪时仍可切换查看各页)
-  const sig = ov?.signals
+  const sig = jobId || overview.isFetching || overview.isError ? undefined : ov?.signals
   // 收盘信号 → 次一交易日开盘执行: 代码→信号映射(卡片高亮 + 顶部提醒条)
   const buyByCode = new Map((sig?.buys ?? []).map(b => [b.code, b]))
   const sellByCode = new Map((sig?.sells ?? []).map(s => [s.code, s]))
   const pageTitle = (
     <div className="flex items-center gap-3 flex-wrap">
       <div>
-        <h2 className="text-lg font-bold text-white">价值回归 · 白马恐慌折扣店</h2>
+        <h2 className="text-lg font-bold text-white">白马股 · 价值回归</h2>
         <p className="text-xs text-gray-500 mt-1">
-          独立个股策略, 与 ETF 体系完全隔离{ov?.ready ? ` · 数据截至 ${ov.last_date} · 池重建 ${ov.last_rebuild?.date ?? '-'}` : ''}
+          先核对持仓卖出信号，再查看冻结活跃池。预览池仅供观察{ov?.ready ? ` · 数据截至 ${ov.last_date} · 池重建 ${ov.last_rebuild?.date ?? '-'}` : ''}
         </p>
       </div>
+      {message && <span role="status" className="text-sky-300 text-sm">{current?.message || message}</span>}
+      {jobId && jobsQ.isError && <button onClick={() => void jobsQ.refetch()}>任务状态读取失败，重试</button>}
       <div className="ml-auto flex gap-2">
-        <button onClick={() => runJob('value_fetch_data')}
+        <button disabled={!!jobId} onClick={() => runJob('value_fetch_data')}
           className="px-3 py-1.5 rounded text-sm bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500">
           拉取数据
         </button>
-        <button onClick={() => runJob('value_rebuild_pool')}
+        <button disabled={!!jobId} onClick={() => runJob('value_rebuild_pool')}
           className="px-3 py-1.5 rounded text-sm bg-gray-800 text-gray-200 border border-gray-700 hover:border-gray-500">
           重建池
         </button>
@@ -113,7 +138,7 @@ export function useValueWorkspace() {
     <div className="flex gap-1 border-b border-gray-800 flex-wrap">
       {(
         [
-          ['pool', `股票池 (${shownCards.length || ov?.pool_size || 0})`],
+          ['pool', `股票池 (${shownCards.length})`],
           ['backtest', '组合回测'],
           ['kline', `个股K线${klineCodes.length ? ` (${klineCodes.length})` : ''}`],
           ['admin', '数据管理与定时'],

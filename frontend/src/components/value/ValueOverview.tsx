@@ -8,6 +8,8 @@ export default function ValueOverview(workspace: ValueWorkspace) {
   return (
     <>
       {/* ---------------- 收盘信号 → 次一交易日开盘执行 醒目提醒 ---------------- */}
+      {sig && !sig.buys.length && !sig.sells.length && <p role="status" className="text-sm text-gray-300">{ov.last_date} 收盘 · 无新增买卖信号</p>}
+      {!sig && <p role="status" className="text-amber-300">信号尚未核实，请等待更新或检查数据。</p>}
       {sig && (sig.buys.length > 0 || sig.sells.length > 0) && (
         <div className="bg-red-950/50 border border-red-700/60 rounded-lg px-3 py-2 flex items-center gap-2 flex-wrap text-xs">
           <span className="text-red-300 font-bold">📌 收盘信号(数据日 {ov.last_date}) · 次一交易日开盘执行:</span>
@@ -68,7 +70,7 @@ export default function ValueOverview(workspace: ValueWorkspace) {
                 className={`px-3 py-1.5 text-xs transition-colors ${
                   poolView === 'active' ? 'bg-emerald-600/30 text-emerald-300' : 'bg-gray-900 text-gray-500 hover:text-gray-300'
                 }`}>
-                活跃池 ({activeCards.length || ov?.pool_size || '-'}) · 冻结 {activeRebuild}
+                活跃池 ({activeCards.length}) · 冻结 {activeRebuild}
               </button>
             </div>
             <span className="text-xs text-gray-500">
@@ -83,6 +85,8 @@ export default function ValueOverview(workspace: ValueWorkspace) {
           </div>
           {(poolView === 'preview' ? poolQ.isLoading : activePoolQ.isLoading) ? (
             <div className="text-gray-500 text-center py-16">股票池指标加载中(首次约 30 秒)...</div>
+          ) : (poolView === 'preview' ? poolQ : activePoolQ).isError ? (
+            <button onClick={() => void (poolView === 'preview' ? poolQ : activePoolQ).refetch()}>股票池加载失败，点击重试</button>
           ) : shownCards.length === 0 ? (
             <div className="text-gray-500 text-center py-16">当前无入池标的 — 可点「重建池」刷新</div>
           ) : (

@@ -2,7 +2,7 @@ import type { GridWorkspace } from './useGridWorkspace'
 
 export default function GridSymbols(workspace: GridWorkspace) {
   const { form, setForm, loading, error, saved, saveTitle, setSaveTitle, notice, openList, setOpenList,
-    searching, activeIdx, setActiveIdx, patch, meta, typed, visibleSuggests, loadCode, runPlan,
+    searching, activeIdx, setActiveIdx, editCode, meta, typed, visibleSuggests, loadCode, runPlan,
     pickSymbol, onSearchKey, applySaved, saveCurrent, removeSaved, btnReason } = workspace
   return (
     <>
@@ -13,7 +13,7 @@ export default function GridSymbols(workspace: GridWorkspace) {
             <label className="block text-xs text-gray-500 mb-1">搜索标的(代码 / 名称 / 拼音首字母)</label>
             <input
               value={form.code}
-              onChange={e => { patch({ code: e.target.value.trim() }); setOpenList(true) }}
+              onChange={e => { editCode(e.target.value.trim()); setOpenList(true) }}
               onFocus={() => setOpenList(true)}
               onBlur={() => window.setTimeout(() => setOpenList(false), 160)}
               onKeyDown={onSearchKey}
@@ -61,7 +61,7 @@ export default function GridSymbols(workspace: GridWorkspace) {
             {loading ? '加载中…' : '加载日K'}
           </button>
           <button
-            onClick={() => { const c = { ...form, code: '603009', selStart: '2024-12-19', selEnd: '2025-12-18', replayStart: '2025-12-30' }; setForm(c); void loadCode('603009').then(() => { setForm(c); void runPlan(c) }) }}
+            onClick={() => { const c = { ...form, code: '603009', selStart: '2024-12-19', selEnd: '2025-12-18', replayStart: '2025-12-30' }; setForm(c); void loadCode('603009').then(ok => { if (ok) { setForm(c); void runPlan(c) } }) }}
             className="px-3 py-1.5 rounded border border-gray-700 text-xs text-gray-400 hover:text-white"
             title="北特科技 603009 / 定价 2024-12-19~2025-12-18 / 回放 2025-12-30"
           >

@@ -12,12 +12,12 @@ export interface NavItem extends SectionTabItem {
 
 /** 一级导航: 6 个独立策略, 点进去后由各策略内部 Tab 切换视图。 */
 export const STRATEGY_NAV: NavItem[] = [
-  { to: '/resonance', label: 'ETF 择时策略', match: ['/resonance', '/compare', '/portfolio'] },
-  { to: '/quad', label: '四标的·估值趋势', match: ['/quad'] },
-  { to: '/value', label: '价值回归·个股', match: ['/value'] },
-  { to: '/v10', label: 'ETF 组合·R32-I', match: ['/v10', '/bottom'] },
-  { to: '/grid', label: '网格·日K工作台', match: ['/grid'] },
-  { to: '/pentad', label: 'Pentad·全天候策略', match: ['/pentad'] },
+  { to: '/v10', label: '股金债组合 · 跟投', match: ['/v10', '/bottom'] },
+  { to: '/pentad/dictionary/today', label: 'Pentad · 行业轮动', match: ['/pentad'] },
+  { to: '/quad', label: '四宽基 · 估值与趋势', match: ['/quad'] },
+  { to: '/resonance', label: '单只 ETF · 买卖信号', match: ['/resonance', '/compare', '/portfolio'] },
+  { to: '/value', label: '白马股 · 价值回归', match: ['/value'] },
+  { to: '/grid', label: '网格 · 定价与回放', match: ['/grid'] },
 ]
 
 /** 资料与工具: 说明文档与数据运维, 各自合并为一个带 Tab 的聚合页。 */

@@ -84,7 +84,7 @@ export default function App() {
             <Route path={pentadLocalPath(HOME_PATH)} element={<HomePage />} />
             <Route path="/dictionary" element={<Navigate to={DEFAULT_DICTIONARY_PATH} replace />} />
             <Route path={pentadLocalPath(TODAY_PATH)} element={<TodayPage />} />
-            <Route path={pentadLocalPath(FOLLOW_PATH)} element={<FollowPage />} />
+            <Route path={pentadLocalPath(FOLLOW_PATH)} element={<><div role="note">旧版跟投账本 · 本地改造规则，与原版记录分开核算。 <Link to={RECORDS_PATH}>查看原版记录</Link></div><FollowPage /></>} />
             <Route path={pentadLocalPath(RECORDS_PATH)} element={<RecordsPage />} />
             <Route path={pentadLocalPath(DATA_LIBRARY_PATH)} element={<Navigate to={dataLibraryPath()} replace />} />
             <Route path="/dictionary/data/:dataset" element={<DataLibraryRoute />} />

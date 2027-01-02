@@ -283,6 +283,10 @@ npm run build   # tsc && vite build
    - "错过行情"是允许的，系统不追求抓住所有轮次。
 7. **接入与同步**：`strategy/router.py` 分派接入 → 前端共振图自动生效；策略文件 docstring 与文档保持同步。
 
+### 策略入口与跟投验收
+
+参见 [策略使用与回归检查](docs/strategy_workspace.md)。默认首页为 /v10。Pentad 策略入口使用原版今日与记录，旧跟投账本保留独立路径。切换代码禁止沿用前一标的占位数据，缺失信号不能当作无需操作。跨页更新账本后须重新核对。Windows 下 Pentad SQL 基线比较统一使用 POSIX 相对路径。
+
 ## 9. 部署与生产同步（本地开发完毕 → 线上）
 
 生产：`47.93.237.127`（阿里云，root 免密 SSH）。代码 `/root/Resonance`（origin/main）；前端产物 `/var/www/apps/resonance`；后端 systemd `resonance.service`（uvicorn :8001）；DB `/root/.etf-monitor/etf_monitor.db`；部署中心 `/ops/`（`/root/deploy-center`，登录口令不入库）；nginx 配置由独立仓库 `ng_conf` 维护。

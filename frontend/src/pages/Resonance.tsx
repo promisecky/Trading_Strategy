@@ -1,8 +1,9 @@
+import { useSignalRefresh } from '../hooks/useSignalRefresh'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useResonance, useResonanceDay, useEtfHistory } from '../hooks/useResonance'
-import { fetchEtfList, fetchResonanceTrades, fetchStrategyVersions, refreshEtf } from '../api/client'
+import { fetchEtfList, fetchResonanceTrades, fetchStrategyVersions } from '../api/client'
 import ResonanceLights from '../components/resonance/ResonanceLights'
 import ResonanceChart from '../components/resonance/ResonanceChart'
 import ResonanceHeatmap from '../components/resonance/ResonanceHeatmap'
@@ -24,14 +25,12 @@ export default function Resonance() {
   const [algoVersion, setAlgoVersion] = useState<'stable' | 'beta' | 'band'>('stable')  // 算法版本: 正式版/Beta/波段
   const [selected, setSelected] = useState<ResonanceSelection | null>(null)
   const [dateWindow, setDateWindow] = useState<DateWindow | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
+  const { refreshing, handleRefresh, failure } = useSignalRefresh()
   const bridge = useAxisPointerBridge()
-  const queryClient = useQueryClient()
 
   const { data, isLoading, error, refetch } = useResonance(code)
-  // 选中某日时红绿灯面板展示该日指标(默认展示最新日 overview)
-  const { data: dayData } = useResonanceDay(code, selected?.date ?? null)
-  const lightsData = dayData && selected && dayData.date === selected.date ? dayData : data
+  const { data: dayData, isError: dayFailed } = useResonanceDay(code, selected?.date ?? null)
+  const lightsData = selected ? dayData : data
   const { data: etfList } = useQuery({
     queryKey: ['etfList'],
     queryFn: fetchEtfList,
@@ -52,7 +51,6 @@ export default function Resonance() {
   const hasBeta = versions.includes('beta')
   const hasBand = versions.includes('band')
 
-  // 标的下线(动态删除)或 URL 传入未知 code 时, 回退到首个在册标的
   useEffect(() => {
     if (etfList && etfList.length > 0 && !etfList.some((e) => e.code === code)) {
       setCode(etfList[0].code)
@@ -94,15 +92,10 @@ export default function Resonance() {
     return () => window.removeEventListener('keydown', onKey)
   }, [stepDay])
 
-  // useMemo 缓存: 避免每次渲染新引用导致子图表高频 setOption
-  // ("setOption should not be called during main process" 根因之一)
   const resonanceHistory = useMemo(
     () => (klineStart && data ? data.history.filter(h => h.date >= klineStart) : (data?.history ?? [])),
     [data, klineStart],
   )
-  // 五图统一日期轴: K线 ∪ 共振历史(共振已按 klineStart 过滤, 实际 == K线日期)。
-  // 各图数据范围不一致(如 515080 K线 631 天 vs 共振 453 天 vs 情绪 472 天),
-  // 缩放百分比广播到不同长度数组会错位; 补零对齐后所有图缩放窗口逐日一致。
   const alignDates = useMemo(
     () => unionDates([tradeDates, resonanceHistory.map(h => h.date)]),
     [tradeDates, resonanceHistory],
@@ -148,36 +141,18 @@ export default function Resonance() {
     setDateWindow(prev => (prev && prev.start === w.start && prev.end === w.end ? prev : w))
   }
 
-  // 切换 ETF: 重置选中日/缩放窗口(旧 ETF 日期在新数据上无意义),
-  // 图表组件用 key={code} 强制重挂载, 避免 notMerge setOption 撞主流程
   const handleCodeChange = (next: string) => {
     if (next === code) return
     setSelected(null)
     setDateWindow(null)
-    // 切到无 beta 的 ETF 时复位算法版本(避免 UI 与数据错位)
     if (!((strategyVersions?.[next] ?? ['stable']).includes(algoVersion))) setAlgoVersion('stable')
     setCode(next)
-  }
-
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    try {
-      await refreshEtf()
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['resonance', code] }),
-        queryClient.invalidateQueries({ queryKey: ['etfHistory', code] }),
-        queryClient.invalidateQueries({ queryKey: ['resonanceTrades', code] }),
-      ])
-    } catch (e) {
-      console.error('手动拉取失败:', e)
-    } finally {
-      setRefreshing(false)
-    }
   }
 
   return (
     <div className="space-y-4">
       <div className="sticky top-0 z-30 bg-gray-950/95 backdrop-blur -mx-4 px-4 py-2 border-b border-gray-800">
+        {failure && <p role="alert" className="text-red-300">{failure}</p>}
         <EtfSelector
           value={code}
           onChange={handleCodeChange}
@@ -186,7 +161,7 @@ export default function Resonance() {
       </div>
       <div className="flex items-center gap-3 flex-wrap">
         <div>
-          <h2 className="text-lg font-bold text-white">ETF择时总览</h2>
+          <h2 className="text-lg font-bold text-white">单只 ETF · 买卖信号</h2>
           <p className="text-xs text-gray-500 mt-1">
             {data?.name ?? code}（{code}）× 市场情绪 · 红灯=出货/过热，绿灯=吸筹/冷清
           </p>
@@ -235,6 +210,10 @@ export default function Resonance() {
       <DayStepBar displayDate={displayDate} canPrev={canPrev} canNext={canNext} onStep={stepDay} />
 
       {/* V1: 红绿灯面板 */}
+      {selected && <div className="text-amber-300 text-sm" role="status">
+        正在复盘 {selected.date} {dayFailed ? ' · 当日指标加载失败' : ''}
+        <button className="ml-3 underline" onClick={() => setSelected(null)}>返回最新信号</button>
+      </div>}
       {lightsData ? (
         <ResonanceLights
           data={lightsData}

@@ -1,8 +1,4 @@
-"""四标的策略 API — /api/quad/*。
-
-页面视图 = 对库内规范序列跑确定性回测, 保证"图上买卖点"与"指标数字"同源同口径。
-所有计算只读 quad_* 表, 不触碰其它策略模块的数据与代码。
-"""
+"""四标的 API 只读独立行情，图表、信号和回测采用同一计算口径。"""
 
 from __future__ import annotations
 
@@ -22,6 +18,7 @@ from quad.control import pb_forward_rank, run_controls
 from quad.engine import build_indicators, run_backtest
 from quad.pb import pb_for_instrument, pb_status
 from quad.report import current_state, curve_metrics, trade_rows, trade_stats
+from quad.series import build_series
 
 router = APIRouter(prefix="/api/quad", tags=["quad"])
 
@@ -36,7 +33,9 @@ _LOCK = threading.Lock()
 def _fingerprint() -> str:
     st = store.codes_with_rows()
     pb = {code: len(store.get_valuation(code)) for code in ("000300", "000905")}
-    return json.dumps({"k": {c: (v["rows"], v["last"]) for c, v in sorted(st.items())}, "pb": pb}, sort_keys=True)
+    stamp = store.get_meta("last_refresh")
+    bars = {c: (v["rows"], v["last"]) for c, v in sorted(st.items())}
+    return json.dumps({"k": bars, "pb": pb, "stamp": stamp}, sort_keys=True)
 
 
 def _bars(code: str) -> list[dict]:
@@ -47,53 +46,6 @@ def _bars(code: str) -> list[dict]:
     if not bars:
         raise HTTPException(404, f"{code} 无数据: 请先 POST /api/quad/refresh?full=true 拉取")
     return bars
-
-
-def _series(bars: list[dict], ind, res, first_i: int) -> dict:
-    k = 1.0 / (bars[-1].get("factor") or 1.0)
-    dates = res.dates
-    eq, bh = res.equity, []
-    closes = [b["close"] for b in bars]
-    base = closes[first_i] if first_i < len(closes) else 1.0
-    bh = [1.0 if i < first_i else closes[i] / base for i in range(len(bars))]
-    dd, dd_bh = [], []
-    peak = peak_bh = 1.0
-    for i in range(len(bars)):
-        peak = max(peak, eq[i])
-        peak_bh = max(peak_bh, bh[i])
-        dd.append(round((eq[i] / peak - 1) * 100, 3))
-        dd_bh.append(round((bh[i] / peak_bh - 1) * 100, 3))
-
-    def cut(vals: list, nd: int = 4) -> list:
-        return [None if v is None else round(v, nd) for v in vals[first_i:]]
-
-    def padded(vals: list, nd: int = 4) -> list:
-        """估值型标的的慢线/斜率为空序列 → 补 None 保证与 dates 等长。"""
-        return cut(list(vals) + [None] * (len(bars) - len(vals)), nd)
-
-    return {
-        "dates": dates[first_i:],
-        "open": cut([b["open"] * k for b in bars]),
-        "high": cut([b["high"] * k for b in bars]),
-        "low": cut([b["low"] * k for b in bars]),
-        "close": cut([b["close"] * k for b in bars]),
-        "raw_close": [b["raw_close"] for b in bars[first_i:]],
-        "ma_fast": cut([None if v is None else v * k for v in ind.ma_fast]),
-        "ma_slow": padded([None if v is None else v * k for v in ind.ma_slow]),
-        "slope": padded(ind.slope, 6),
-        "pb": [None if not s else s["pb"] for s in ind.pb][first_i:],
-        "pb_pct": [None if not s else round(s["pct"], 4) for s in ind.pb][first_i:],
-        "pb_asof": [None if not s else s["asof"] for s in ind.pb][first_i:],
-        "equity": [round(v, 6) for v in eq[first_i:]],
-        "bh": [round(v, 6) for v in bh[first_i:]],
-        "drawdown": dd[first_i:],
-        "bh_drawdown": dd_bh[first_i:],
-        "in_pos": res.in_pos[first_i:],
-        "below_run": ind.below_run[first_i:],
-        "armed_count": res.armed_count[first_i:],
-        "atr": padded([None if v is None else v * k for v in ind.atr]),
-        "vol60": padded(ind.vol, 4),
-    }
 
 
 def _next_trading_day(after: str) -> str | None:
@@ -162,7 +114,7 @@ def _compute(code: str, with_control: bool = True) -> dict:
             )
             if k in inst
         },
-        "series": _series(bars, ind, res, first_i),
+        "series": build_series(bars, ind, res, first_i),
         "metrics": {k: (round(v, 6) if isinstance(v, float) else v) for k, v in metrics.items()},
         "benchmark": {k: (round(v, 6) if isinstance(v, float) else v) for k, v in bench.items()},
         "trades": trade_rows(res.trades, bars, first_i),
@@ -184,7 +136,7 @@ def overview() -> dict:
     now = time.time()
     key = f"overview|{fp}"
     if _OV_CACHE["fp"] == key and now - _OV_CACHE["ts"] < _CACHE_TTL:
-        return _OV_CACHE["data"]
+        return {**_OV_CACHE["data"], "refresh": dict(_REFRESH)}
     items = []
     for inst in INSTRUMENTS:
         s = store.summary(inst["code"])
@@ -282,10 +234,12 @@ def actions() -> dict:
         )
     out = {
         "items": items,
-        "need_action": sum(1 for i in items if i["action"] in ("BUY", "SELL")),
+        "need_action": sum(1 for i in items if i.get("action") in ("BUY", "SELL")),
         "server_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "rules_version": RULES_VERSION,
     }
+    if any(i.get("error") for i in items):
+        return out
     with _LOCK:
         _ACT_CACHE.update(fp=key, ts=now, data=out)
     return out
